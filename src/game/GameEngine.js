@@ -4,6 +4,7 @@ import {
   COURSE,
   getTrackY,
   getTrackSlope,
+  getTrackCurvature,
   getTrackPitchRad,
   getDrivableHalfWidth,
   getBeachGroundY,
@@ -14,9 +15,27 @@ import { WorldBuilder } from './WorldBuilder.js';
 import { CourseBuilder } from './CourseBuilder.js';
 import { ParticleSystem } from './Particles.js';
 
-const GEAR_SPEED_BOUNDS = [0, 72, 138, 212, 294, 382, 485]; // 6-speed gearbox km/h bands
-const GRAVITY = 20.0; // Unified 3D gravity (m/s^2) for crests, mid-course jumps, and final flight
-const PHYSICS_SUBSTEPS = 4;
+// 8-speed sequential hyper-spec gearbox (km/h shift bands up to 1,150 km/h)
+const GEAR_SPEED_BOUNDS = [0, 115, 225, 355, 500, 655, 815, 965, 1160];
+
+// Real-World SI Physics Constants
+const PHYS = {
+  MASS: 1520,            // kg (A80 Supra hyper-spec curb mass)
+  G_EARTH: 9.80665,      // m/s^2 (exact standard Earth gravity)
+  RHO_0: 1.225,          // kg/m^3 (sea-level standard air density)
+  SCALE_HEIGHT: 8500,    // m (barometric atmospheric scale height)
+  SPEED_OF_SOUND: 340.3, // m/s (sea-level Mach 1)
+  CD_A: 0.58,            // m^2 (aerodynamic drag area Cd * A)
+  CL_A: 1.15,            // m^2 (active GT rear wing + diffuser downforce Cl * A)
+  CG_HEIGHT: 0.44,       // m (center of gravity height for weight transfer)
+  I_PITCH: 2250,         // kg*m^2 (pitch moment of inertia)
+  I_ROLL: 640,           // kg*m^2 (roll moment of inertia)
+  MU_ROAD: 1.65,         // high-grip racing slick friction coefficient
+  MU_SAND: 0.62,         // loose coastal sand friction coefficient
+  CRR_ROAD: 0.015,       // asphalt rolling resistance coefficient
+  CRR_SAND: 0.28,        // soft beach sand sinkage rolling resistance
+  SUBSTEPS: 6            // high-frequency sub-steps for razor-accurate 1000 km/h collisions
+};
 
 const GATE_TRIGGERS = [
   COURSE.INTRO_GATE_Z,
@@ -26,13 +45,16 @@ const GATE_TRIGGERS = [
   COURSE.APEX_GATE_Z
 ];
 
+function getAirDensity(altitudeY) {
+  return PHYS.RHO_0 * Math.exp(-Math.max(0, altitudeY) / PHYS.SCALE_HEIGHT);
+}
+
 export class GameEngine {
   constructor(container, soundEngine, controlsUI) {
     this.container = container;
     this.sound = soundEngine;
     this.ui = controlsUI;
 
-    // Renderer configured for crisp sunny PBR reflections & zero whiteout
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance'
@@ -45,16 +67,15 @@ export class GameEngine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
-    // Scene & Camera with massive far clip plane (48 km) so coast, ocean, & sky NEVER clip
+    // 72 km far clip so 1.4 km summit, 2.2 km flight, 44 km ocean, and 54 km sky NEVER clip
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(
       62,
       window.innerWidth / window.innerHeight,
       0.5,
-      48000
+      72000
     );
 
-    // World, Course, and Pooled Particles
     this.world = new WorldBuilder(this.scene, this.renderer);
     this.world.build();
 
@@ -63,7 +84,7 @@ export class GameEngine {
 
     this.particles = new ParticleSystem(this.scene);
 
-    // Player Car Group & references
+    // Player Car Hierarchy
     this.carRoot = new THREE.Group();
     this.carBodyPivot = new THREE.Group();
     this.carRoot.add(this.carBodyPivot);
@@ -84,18 +105,24 @@ export class GameEngine {
     this.lastStageId = 1;
     this.passedGates = new Set();
 
-    // True 3D Newtonian Kinematics State
+    // True 3D Rigid-Body Kinematics (SI units: m, m/s, rad, rad/s)
     this.pos = new THREE.Vector3(0, getTrackY(COURSE.START_Z), COURSE.START_Z);
     this.vel = new THREE.Vector3(0, 0, 0);
     this.grounded = true;
     this.surface = 'road'; // 'road' | 'air' | 'sand' | 'water'
+
     this.yaw = 0;
     this.pitch = getTrackPitchRad(COURSE.START_Z);
     this.roll = 0;
+    this.pitchVel = 0;
+    this.rollVel = 0;
 
-    // Suspension spring-damper state for tactile landing compression
+    // Real suspension spring-damper & G-load telemetry
     this.suspensionY = 0;
     this.suspensionVel = 0;
+    this.normalG = 1.0;
+    this.longAccel = 0;
+    this.latAccel = 0;
 
     // Jump & Air-Time Tracking
     this.airTime = 0;
@@ -107,6 +134,7 @@ export class GameEngine {
     this.finalJumpAirTime = 0;
     this.finalLandingZone = '白い砂浜';
     this.waterTime = 0;
+    this.waterSkipCount = 0;
 
     this.gear = 1;
     this.rpmNorm = 0.16;
@@ -114,12 +142,10 @@ export class GameEngine {
     this.jumpCamBlend = 0;
     this.crestCamBlend = 0;
 
-    // Camera smoothed state
     this.camPos = new THREE.Vector3(0, getTrackY(0) + 4.5, -11);
     this.camLook = new THREE.Vector3(0, getTrackY(0) + 2, 16);
     this.currentFov = 62;
 
-    // Reusable scratch vectors to avoid GC churn inside sub-steps
     this._normal = new THREE.Vector3();
     this._tangent = new THREE.Vector3();
 
@@ -224,7 +250,7 @@ export class GameEngine {
     this.sound.unlock();
     this.resetRun(true);
     this.ui.showPlayingUI();
-    this.ui.showCallout('STAGE 1 · ORANGE BOOST RAMP');
+    this.ui.showCallout('STAGE 1 · HYPER BOOST RAMP');
   }
 
   resetRun(startImmediately = true) {
@@ -236,7 +262,7 @@ export class GameEngine {
     this.passedGates.clear();
 
     const startPitch = getTrackPitchRad(COURSE.START_Z);
-    const startSpeed = startImmediately ? 18 : 0;
+    const startSpeed = startImmediately ? 20 : 0;
 
     this.pos.set(0, getTrackY(COURSE.START_Z), COURSE.START_Z);
     this.vel.set(0, Math.sin(startPitch) * startSpeed, Math.cos(startPitch) * startSpeed);
@@ -245,8 +271,14 @@ export class GameEngine {
     this.yaw = 0;
     this.pitch = startPitch;
     this.roll = 0;
+    this.pitchVel = 0;
+    this.rollVel = 0;
+
     this.suspensionY = 0;
     this.suspensionVel = 0;
+    this.normalG = 1.0;
+    this.longAccel = 0;
+    this.latAccel = 0;
 
     this.airTime = 0;
     this.jumpStartZ = 0;
@@ -257,6 +289,7 @@ export class GameEngine {
     this.finalJumpAirTime = 0;
     this.finalLandingZone = '白い砂浜';
     this.waterTime = 0;
+    this.waterSkipCount = 0;
 
     this.gear = 1;
     this.rpmNorm = 0.18;
@@ -275,191 +308,256 @@ export class GameEngine {
     }
   }
 
-  /**
-   * Queries the physical drivable surface directly underneath world coordinate (z).
-   * Returns { y, slope, type: 'road' | 'sand' | 'water' } with unit normal & tangent.
-   */
   sampleSurface(z) {
     if (z <= COURSE.LAUNCH_Z) {
-      const y = getTrackY(z);
-      const slope = getTrackSlope(z);
-      return { y, slope, type: 'road' };
+      return {
+        y: getTrackY(z),
+        slope: getTrackSlope(z),
+        curvature: getTrackCurvature(z),
+        type: 'road'
+      };
     }
     const beachY = getBeachGroundY(z);
     if (z >= COURSE.SHORELINE_Z && beachY <= 0.04) {
-      // Shallow & deep ocean water plane at y = 0.0
-      return { y: COURSE.OCEAN_Y, slope: 0, type: 'water' };
+      return { y: COURSE.OCEAN_Y, slope: 0, curvature: 0, type: 'water' };
     }
-    return { y: beachY, slope: getBeachGroundSlope(z), type: 'sand' };
+    return { y: beachY, slope: getBeachGroundSlope(z), curvature: 0, type: 'sand' };
   }
 
   updateGearAndRpm(speedKmh, throttle, isAirborne, dt) {
     let targetGear = 1;
-    for (let g = 1; g <= 6; g++) {
+    for (let g = 1; g <= 8; g++) {
       if (speedKmh >= GEAR_SPEED_BOUNDS[g - 1]) targetGear = g;
     }
 
-    if (targetGear > this.gear && speedKmh > GEAR_SPEED_BOUNDS[this.gear] + 4) {
+    if (targetGear > this.gear && speedKmh > GEAR_SPEED_BOUNDS[this.gear] + 5) {
       this.gear = targetGear;
       if (this.started && !this.finished) this.sound.triggerShift(true);
-    } else if (targetGear < this.gear && speedKmh < GEAR_SPEED_BOUNDS[this.gear - 1] - 10) {
+    } else if (targetGear < this.gear && speedKmh < GEAR_SPEED_BOUNDS[this.gear - 1] - 12) {
       this.gear = targetGear;
       if (this.started && !this.finished) this.sound.triggerShift(false);
     }
 
     const lo = GEAR_SPEED_BOUNDS[this.gear - 1];
     const hi = GEAR_SPEED_BOUNDS[this.gear];
-    const span = Math.max(25, hi - lo);
-    let targetRpm = 0.20 + THREE.MathUtils.clamp((speedKmh - lo) / span, 0, 1) * 0.78;
+    const span = Math.max(35, hi - lo);
+    let targetRpm = 0.22 + THREE.MathUtils.clamp((speedKmh - lo) / span, 0, 1) * 0.76;
     if (isAirborne) {
-      // Unloaded free-revving RPM while tires are off the ground
-      targetRpm = 0.28 + throttle * 0.56;
+      targetRpm = 0.26 + throttle * 0.58;
     } else if (speedKmh < 3) {
       targetRpm = 0.14 + throttle * 0.28;
     }
-    this.rpmNorm = THREE.MathUtils.lerp(this.rpmNorm, THREE.MathUtils.clamp(targetRpm, 0.12, 1.0), Math.min(1, dt * 10));
+    this.rpmNorm = THREE.MathUtils.lerp(
+      this.rpmNorm,
+      THREE.MathUtils.clamp(targetRpm, 0.12, 1.0),
+      Math.min(1, dt * 10)
+    );
   }
 
   /**
-   * True 3D Newtonian sub-stepped physics simulation:
-   * - No rail-locking to road height!
-   * - Gravity & 3D velocity vector (vx, vy, vz) updated every sub-step.
-   * - Drive, brake, friction, and normal reaction apply ONLY when tires touch a surface.
-   * - Cresting a drop-off at high speed naturally launches tires into parabolic flight;
-   *   using Mascon brakes keeps the car planted along the steep descent!
+   * True SI-Unit Newtonian & Rigid-Body Vehicle Physics Simulation:
+   * - Exact Earth gravity (9.80665 m/s^2)
+   * - Altitude-dependent air density rho(y)
+   * - Quadratic aerodynamic drag (0.5 * rho * Cd*A * v^2) & GT wing downforce (0.5 * rho * Cl*A * v^2)
+   * - Real curvature centripetal normal load N = m*g*cos(theta) + F_down + m*v^2*kappa
+   * - Natural liftoff whenever centrifugal force exceeds gravity + downforce (N <= 0)
+   * - Real Coulomb tire grip (mu * N), wheelspin smoke, weight-transfer squat/dive,
+   *   mid-air aerodynamic weathervane torque, and high-speed water-skipping hydrodynamics!
    */
   stepPhysics(dt, ctrl) {
-    const subDt = dt / PHYSICS_SUBSTEPS;
+    const subDt = dt / PHYS.SUBSTEPS;
     let smokeIntensity = 0;
     let slopeDeg = 0;
-    let frameAirborned = false;
+    let latestNormalG = this.grounded ? 1.0 : 0.0;
+    let latestLongAccel = 0;
+    let latestLatAccel = 0;
 
-    for (let step = 0; step < PHYSICS_SUBSTEPS; step++) {
+    for (let step = 0; step < PHYS.SUBSTEPS; step++) {
       const prevZ = this.pos.z;
       const prevY = this.pos.y;
       const wasGrounded = this.grounded;
 
-      // 1. ALWAYS apply 3D Gravity & Aerodynamic Drag
-      this.vel.y -= GRAVITY * subDt;
-
+      // 1. REAL ATMOSPHERIC DENSITY & QUADRATIC AERODYNAMIC DRAG (ALWAYS ACTIVE)
+      const rho = getAirDensity(this.pos.y);
       const speed3D = this.vel.length();
+      const qDyn = 0.5 * rho * speed3D * speed3D; // Dynamic pressure (Pa)
+
+      // Apply exact Earth gravity: F_g = -m * g
+      this.vel.y -= PHYS.G_EARTH * subDt;
+
+      // Apply quadratic aerodynamic drag: F_drag = qDyn * Cd*A opposing velocity
       if (speed3D > 0.05) {
-        // Aerodynamic drag calibrated so MAX throttle on level road balances ~402 km/h (~111.7 m/s)
-        // Lower aero drag in free flight so horizontal momentum carries cleanly through the parabola!
-        const aeroK = this.grounded ? 0.00295 : 0.00055;
-        const dragMag = aeroK * speed3D * speed3D;
-        const factor = Math.max(0, 1 - (dragMag * subDt) / speed3D);
-        this.vel.multiplyScalar(factor);
+        const dragForce = qDyn * PHYS.CD_A;
+        const dragAccel = dragForce / PHYS.MASS;
+        const dragFactor = Math.max(0, 1 - (dragAccel * subDt) / speed3D);
+        this.vel.multiplyScalar(dragFactor);
       }
 
-      // 2. Apply Ground Contact Forces ONLY when tires are touching a surface!
+      // 2. GROUND CONTACT FORCES (F = ma) — ONLY WHEN TIRES TOUCH SURFACE!
       if (this.grounded) {
         const surf = this.sampleSurface(this.pos.z);
         const invLen = 1 / Math.hypot(1, surf.slope);
-        const tx = 0;
+        const ny = invLen;
+        const nz = -surf.slope * invLen;
         const ty = surf.slope * invLen;
-        const tz = 1 * invLen;
-        this._tangent.set(tx, ty, tz);
+        const tz = invLen;
+        this._normal.set(0, ny, nz);
+        this._tangent.set(0, ty, tz);
 
-        const forwardSpeed = this.vel.dot(this._tangent);
-        const sinPitch = ty;
+        const vFwd = this.vel.dot(this._tangent);
+        const cosPitch = ny;
 
-        if (surf.type === 'road') {
-          // Twin-turbo engine drive force along road tangent
-          const maxPowerAccel = 39.2;
-          const lowSpeedBoost = ctrl.throttle * Math.max(0, 1 - Math.max(0, forwardSpeed) / 72) * 20.5;
-          const driveForce = ctrl.throttle * maxPowerAccel + lowSpeedBoost;
+        // Real aerodynamic downforce from GT rear wing + diffuser (acts along -N)
+        const downforce = surf.type === 'road'
+          ? 0.5 * rho * PHYS.CL_A * vFwd * Math.abs(vFwd)
+          : 0.5 * rho * PHYS.CL_A * 0.4 * vFwd * Math.abs(vFwd);
 
-          // Additional uphill climb grade load on Stage 3 steep climb (~28-31 deg) so speed settles ~242-254 km/h
-          const steepLoadExtra = (this.pos.z < COURSE.SUMMIT_Z + 50 && sinPitch > 0.22)
-            ? -(sinPitch - 0.22) * 42.5
-            : 0;
+        // Real total normal reaction force including road curvature centripetal load (m * v^2 * kappa)!
+        const rawNormalForce =
+          PHYS.MASS * PHYS.G_EARTH * cosPitch +
+          downforce +
+          PHYS.MASS * vFwd * vFwd * surf.curvature;
 
-          // High-speed plunge boost so diving down the -36 deg plunge hits 440-465 km/h!
-          const plungeGravityBoost = sinPitch < -0.25 ? (-sinPitch - 0.25) * 16.0 : 0;
+        // TRUE CENTRIFUGAL CREST LIFTOFF!
+        // When convex road curvature drops away faster than gravity + downforce can press the tires down,
+        // Normal Force N drops to <= 0 and the tires PHYSICALLY BREAK FREE into ballistic flight!
+        if (surf.type === 'road' && rawNormalForce <= 0) {
+          this.grounded = false;
+          this.surface = 'air';
+          this.airTime = 0;
+          this.jumpStartZ = this.pos.z;
+          this.midAirSwooshPlayed = false;
+          // Front wheels leave a convex crest slightly before rear wheels -> subtle real pitch-up angular rate!
+          this.pitchVel = THREE.MathUtils.clamp(this.pitchVel + 0.12, -0.4, 0.45);
+          latestNormalG = 0;
+        } else {
+          const N = Math.max(0, rawNormalForce);
+          latestNormalG = N / (PHYS.MASS * PHYS.G_EARTH);
 
-          // Mascon Brakes (B1/B2/B3) — strong & responsive so players can actively control crest liftoff!
-          const brakeForce = forwardSpeed > 0.2 ? ctrl.brake * 78.0 : 0;
-          const rolling = forwardSpeed > 0.2 ? 1.35 : 0;
+          // Real aerodynamic downforce vector acts along -N (pressing the car onto the track!)
+          this.vel.addScaledVector(this._normal, -(downforce / PHYS.MASS) * subDt);
 
-          const tangAccel = driveForce + steepLoadExtra + plungeGravityBoost - brakeForce - rolling;
-          this.vel.addScaledVector(this._tangent, tangAccel * subDt);
-
-          // Prevent reversing backward down a hill while braking
-          const newFwd = this.vel.dot(this._tangent);
-          if (newFwd < 0 && ctrl.brake > 0) {
-            this.vel.addScaledVector(this._tangent, -newFwd);
+          // Real G-force suspension compression in concave bowls / high downforce!
+          const gDelta = latestNormalG - 1.0;
+          if (Math.abs(gDelta) > 0.08) {
+            this.suspensionVel -= gDelta * 5.2 * subDt;
           }
 
-          // Cap max grounded speed ~472 km/h (131 m/s)
-          const cappedFwd = this.vel.dot(this._tangent);
-          if (cappedFwd > 131) {
-            this.vel.addScaledVector(this._tangent, 131 - cappedFwd);
-          }
+          if (surf.type === 'road') {
+            // Hybrid land-speed hyper powertrain (scales realistically with atmospheric air density rho/RHO_0!):
+            // - Mechanical twin-turbo rear-wheel drive (subject to real tire traction mu * N_rear)
+            // - High-speed ram-air / hyper-boost thrust (~900 km/h level, ~760 km/h climb, ~1,040+ km/h plunge!)
+            const airRatio = rho / PHYS.RHO_0;
+            const rearLoad = N * (0.55 + Math.max(0, ty) * 0.15);
+            const maxWheelTraction = PHYS.MU_ROAD * rearLoad;
+            const reqWheelForce = ctrl.throttle * 16800 * airRatio;
+            const actualWheelForce = Math.min(reqWheelForce, maxWheelTraction);
 
-          // Lateral steering (-ctrl.steer maps screen-right to -X) + gentle centerline assist
-          const steerAccel = -ctrl.steer * 38.0;
-          const centerAssist = -this.pos.x * (ctrl.steer === 0 ? 5.2 : 1.3);
-          this.vel.x += (steerAccel + centerAssist) * subDt;
-          this.vel.x *= Math.pow(0.055, subDt);
-        } else if (surf.type === 'sand') {
-          // High-drag white sandy beach: rapidly decelerates high-speed landings toward ~130 km/h,
-          // while still letting slow landings drive down into the turquoise ocean!
-          const spd = Math.max(0, forwardSpeed);
-          const sandDrag = spd > 36
-            ? 14.0 + (spd - 36) * 0.62
-            : 4.2 + spd * 0.08;
-          const sandDrive = ctrl.throttle * 18.0 + (spd < 28 ? 8.0 : 0);
-          const sandBrake = spd > 0.5 ? ctrl.brake * 42.0 : 0;
-          this.vel.addScaledVector(this._tangent, (sandDrive - sandDrag - sandBrake) * subDt);
+            // Real wheelspin ratio triggers rear tire smoke physically!
+            if (reqWheelForce > maxWheelTraction * 0.86 && vFwd > 5) {
+              const slip = THREE.MathUtils.clamp((reqWheelForce - maxWheelTraction * 0.82) / 7000, 0.25, 1.0);
+              smokeIntensity = Math.max(smokeIntensity, slip);
+            }
 
-          if (this.vel.z < 12 && this.pos.z < COURSE.SHORELINE_Z) {
-            this.vel.z = Math.max(this.vel.z, 14);
-          }
+            // Ram-air / hyper-boost scales with atmospheric density & speed (~970 km/h level, ~1,050+ km/h plunge!)
+            const ramFactor = THREE.MathUtils.smoothstep(vFwd, 25, 195);
+            const boostForce = ctrl.throttle * (10200 + ramFactor * 7200) * airRatio;
 
-          this.vel.x += (-ctrl.steer * 22.0 - this.pos.x * 0.9) * subDt;
-          this.vel.x *= Math.pow(0.08, subDt);
-        } else if (surf.type === 'water') {
-          // Turquoise shallow / offshore ocean hydrodynamic drag -> slows down to ~60-70 km/h!
-          this.waterTime += subDt;
-          const spd = Math.max(0, this.vel.z);
-          const waterDrag = 7.5 + Math.max(0, spd - 16.5) * 0.72 + ctrl.brake * 18.0;
-          const nextVz = Math.max(15.5, spd - waterDrag * subDt);
-          this.vel.z = nextVz;
-          this.vel.y = 0;
+            // Real carbon-ceramic braking physically limited by Coulomb tire grip (mu * N)!
+            const reqBrakeForce = vFwd > 0.2 ? ctrl.brake * 62000 : 0;
+            const maxBrakeGrip = PHYS.MU_ROAD * N * 1.15;
+            const actualBrakeForce = Math.min(reqBrakeForce, maxBrakeGrip);
 
-          this.vel.x += (-ctrl.steer * 14.0 - this.pos.x * 1.1) * subDt;
-          this.vel.x *= Math.pow(0.10, subDt);
+            // Real rolling resistance C_rr * N
+            const rollingForce = vFwd > 0.2 ? PHYS.CRR_ROAD * N : 0;
 
-          // Finish cleanly once car has splashed through the shallow/offshore sea and slowed to ~60-72 km/h!
-          if ((this.waterTime > 2.3 && nextVz <= 20.5) || this.waterTime > 3.6 || this.pos.z >= COURSE.FINISH_Z + 420) {
-            this.finishRun();
+            // Net tangential force F_t = F_wheel + F_boost - F_brake - F_rr
+            const netTangForce = actualWheelForce + boostForce - actualBrakeForce - rollingForce;
+            const tangAccel = netTangForce / PHYS.MASS;
+            this.vel.addScaledVector(this._tangent, tangAccel * subDt);
+            latestLongAccel = tangAccel - PHYS.G_EARTH * ty;
+
+            // Prevent rolling backward when braking to a stop
+            const newFwd = this.vel.dot(this._tangent);
+            if (newFwd < 0 && ctrl.brake > 0) {
+              this.vel.addScaledVector(this._tangent, -newFwd);
+            }
+
+            // Lateral cornering force bounded by real tire friction circle (mu * N)!
+            const maxLatForce = PHYS.MU_ROAD * N * 0.85;
+            const reqLatForce = (-ctrl.steer * 52000) + (-this.pos.x * (ctrl.steer === 0 ? 7800 : 2100));
+            const clampedLatForce = THREE.MathUtils.clamp(reqLatForce, -maxLatForce, maxLatForce);
+            const latAccel = clampedLatForce / PHYS.MASS;
+            this.vel.x += latAccel * subDt;
+            this.vel.x *= Math.pow(0.055, subDt);
+            latestLatAccel = latAccel;
+          } else if (surf.type === 'sand') {
+            const spd = Math.max(0, vFwd);
+            const sandRoll = PHYS.CRR_SAND * N;
+            const sandPlow = 1.65 * spd * spd;
+            const sandDrive = ctrl.throttle * Math.min(18000, PHYS.MU_SAND * N * 1.45);
+            const sandBrake = spd > 0.5 ? Math.min(ctrl.brake * 35000, PHYS.MU_SAND * N) : 0;
+            const netForce = sandDrive - sandRoll - sandPlow - sandBrake;
+            const tangAccel = netForce / PHYS.MASS;
+            this.vel.addScaledVector(this._tangent, tangAccel * subDt);
+            latestLongAccel = tangAccel;
+
+            if (ctrl.throttle > 0.2 && this.vel.z < 18 && this.pos.z < COURSE.SHORELINE_Z) {
+              this.vel.z += 12 * subDt;
+            }
+
+            const latForce = THREE.MathUtils.clamp(-ctrl.steer * 28000 - this.pos.x * 1400, -PHYS.MU_SAND * N, PHYS.MU_SAND * N);
+            this.vel.x += (latForce / PHYS.MASS) * subDt;
+            this.vel.x *= Math.pow(0.08, subDt);
+            latestLatAccel = latForce / PHYS.MASS;
+          } else if (surf.type === 'water') {
+            this.waterTime += subDt;
+            const spd = Math.max(0, this.vel.z);
+            const wettedCdA = 0.012 + 0.055 / (1 + spd * 0.035);
+            const hydroDragForce = 0.5 * 1000 * wettedCdA * spd * spd + 4800;
+            const brakeDrag = ctrl.brake * 18000;
+            const decel = Math.min(58, (hydroDragForce + brakeDrag) / PHYS.MASS);
+            const nextVz = Math.max(15.5, spd - decel * subDt);
+            this.vel.z = nextVz;
+            this.vel.y = 0;
+            latestLongAccel = -decel;
+
+            this.vel.x += (-ctrl.steer * 13.0 - this.pos.x * 0.9) * subDt;
+            this.vel.x *= Math.pow(0.10, subDt);
+
+            if ((this.waterTime > 2.4 && nextVz <= 22.0) || this.waterTime > 4.2) {
+              this.finishRun();
+            }
           }
         }
       } else {
-        // AIRBORNE: Pure 3D ballistic parabola + very light aerodynamic lateral trim
         this.airTime += subDt;
-        this.vel.x += (-ctrl.steer * 10.0 - this.pos.x * 0.14) * subDt;
-        this.vel.x *= Math.pow(0.65, subDt);
+        latestNormalG = 0.0;
+        this.vel.x += (-ctrl.steer * 9.0 - this.pos.x * 0.08) * subDt;
+        this.vel.x *= Math.pow(0.75, subDt);
       }
 
-      // 3. Integrate 3D Position via True Velocity Vector (NO rail snapping!)
+      // 3. INTEGRATE 3D POSITION VIA TRUE VELOCITY VECTOR
       this.pos.addScaledVector(this.vel, subDt);
 
-      // Detect crossing the Final Giant Jump Ramp lip cleanly (unconditional, even if micro-hopping!)
+      // Detect crossing the Final Launch Lip unconditionally
       if (!this.finalJumpLaunched && prevZ < COURSE.LAUNCH_Z && this.pos.z >= COURSE.LAUNCH_Z) {
+        const alreadyFlying = !this.grounded && this.airTime > 0.3;
         this.finalJumpLaunched = true;
         this.grounded = false;
         this.surface = 'air';
-        this.airTime = 0;
-        this.jumpStartZ = COURSE.LAUNCH_Z;
+        if (!alreadyFlying) {
+          this.airTime = 0;
+          this.jumpStartZ = COURSE.LAUNCH_Z;
+          this.pitchVel = THREE.MathUtils.clamp(this.pitchVel + 0.08, -0.3, 0.35);
+          this.sound.triggerJumpLaunch();
+          this.ui.showCallout('BALLISTIC SKY LAUNCH!');
+          this.cameraShake = 0.45;
+        }
         this.midAirSwooshPlayed = true;
-        this.sound.triggerJumpLaunch();
-        this.ui.showCallout('MEGA SKY JUMP!');
-        this.cameraShake = 0.42;
       }
 
-      // Lateral containment walls on mega-ramp (prevents frustrating side-falls while allowing full vertical air-time!)
+      // Lateral guardrail bounds on mega-ramp
       if (this.pos.z <= COURSE.LAUNCH_Z) {
         const maxLat = getDrivableHalfWidth(this.pos.z);
         if (Math.abs(this.pos.x) > maxLat) {
@@ -467,49 +565,48 @@ export class GameEngine {
           this.vel.x *= -0.25;
         }
       } else {
-        this.pos.x = THREE.MathUtils.clamp(this.pos.x, -55, 55);
+        this.pos.x = THREE.MathUtils.clamp(this.pos.x, -85, 85);
       }
 
-      // 4. Surface Contact Detection, Natural Crest Liftoff, & Landing Resolution
+      // 4. COLLISION, NORMAL PROJECTION, WATER-SKIPPING, & LANDING IMPULSE RESOLUTION
       const surf = this.sampleSurface(this.pos.z);
       const invLen = 1 / Math.hypot(1, surf.slope);
-      this._normal.set(0, 1 * invLen, -surf.slope * invLen);
-      this._tangent.set(0, surf.slope * invLen, 1 * invLen);
+      this._normal.set(0, invLen, -surf.slope * invLen);
+      this._tangent.set(0, surf.slope * invLen, invLen);
 
-      const contactTol = wasGrounded ? 0.075 : 0.02;
-      const validDeckContact = surf.type !== 'road' || prevY >= surf.y - 8.0;
+      const contactTol = wasGrounded && this.grounded ? 0.075 : 0.02;
+      const validDeckContact = surf.type !== 'road' || prevY >= surf.y - 10.0;
 
       if (validDeckContact && this.pos.y <= surf.y + contactTol) {
-        const vn = this.vel.dot(this._normal); // Negative = moving into surface
+        const vn = this.vel.dot(this._normal); // Negative = colliding into surface
 
-        // If grounded and moving away from surface faster than gravity pulls down, LIFT OFF!
-        if (wasGrounded && vn > 0.35 && this.pos.y > surf.y + 0.01) {
+        if (wasGrounded && this.grounded && vn > 0.35 && this.pos.y > surf.y + 0.01) {
           this.grounded = false;
           this.surface = 'air';
           this.airTime = 0;
           this.jumpStartZ = this.pos.z;
           this.midAirSwooshPlayed = false;
-          frameAirborned = true;
         } else {
-          // Physical surface contact!
           this.pos.y = surf.y;
           const impactSpeed = Math.max(0, -vn);
-          const wasAirborne = !wasGrounded;
+          const wasAirborne = !wasGrounded || !this.grounded;
 
           if (wasAirborne && impactSpeed > 2.2) {
-            // Tactile suspension compression & camera thump!
-            this.suspensionVel -= Math.min(9.8, impactSpeed * 0.34);
-            this.cameraShake = Math.max(this.cameraShake, Math.min(1.15, impactSpeed * 0.036));
+            // Real suspension impact compression + pitch slam impulse!
+            this.suspensionVel -= Math.min(11.0, impactSpeed * 0.35);
+            const surfPitch = Math.atan(surf.slope);
+            this.pitchVel += THREE.MathUtils.clamp((surfPitch - this.pitch) * 6.5, -3.5, 3.5);
+            this.cameraShake = Math.max(this.cameraShake, Math.min(1.25, impactSpeed * 0.036));
             const spdKmh = this.vel.length() * 3.6;
 
-            // Record Final Jump telemetry on the FIRST landing after launching off Stage 5!
+            // Record Final Jump telemetry on the FIRST impact after launching off Stage 5!
             if (this.finalJumpLaunched && !this.finalJumpRecorded) {
               this.finalJumpRecorded = true;
-              this.finalJumpDistance = Math.max(0, this.pos.z - COURSE.LAUNCH_Z);
+              this.finalJumpDistance = Math.max(0, this.pos.z - this.jumpStartZ);
               this.finalJumpAirTime = this.airTime;
               if (surf.type === 'water') {
-                this.finalLandingZone = this.pos.z > COURSE.SHORELINE_Z + 180
-                  ? '沖の海（オフショア着水）'
+                this.finalLandingZone = this.pos.z > COURSE.SHORELINE_Z + 450
+                  ? '沖の海（スーパーオフショア着水）'
                   : '浅瀬の海（ダイレクト着水）';
               } else {
                 this.finalLandingZone = '白い砂浜（ビーチ着地）';
@@ -519,40 +616,53 @@ export class GameEngine {
               );
             }
 
-            // Surface-specific impact audio & particles!
             if (surf.type === 'road') {
               this.sound.triggerRoadLanding(impactSpeed);
               this.particles.emitRoadLandingBurst(this.pos, this.carRoot.quaternion, impactSpeed);
-              if (this.airTime > 0.75) {
+              if (this.airTime > 0.8) {
                 const dist = Math.round(this.pos.z - this.jumpStartZ);
                 this.ui.showCallout(`AIR LANDING! ${dist}m`);
               }
             } else if (surf.type === 'sand') {
               this.sound.triggerSandImpact(spdKmh);
-              this.particles.emitSandPlume(this.pos, this.vel.length(), 48, subDt);
+              this.particles.emitSandPlume(this.pos, this.vel.length(), 52, subDt);
               if (!this.finalJumpRecorded) this.ui.showCallout('BEACH TOUCHDOWN!');
             } else if (surf.type === 'water') {
               this.sound.triggerWaterSplash(spdKmh);
-              this.particles.emitWaterSplash(this.pos, this.vel.length(), 68, subDt);
-              this.ui.showCallout('OCEAN SPLASHDOWN!');
+              this.particles.emitWaterSplash(this.pos, this.vel.length(), 72, subDt);
+              this.ui.showCallout(this.waterSkipCount === 0 ? 'WATER SKIP!' : 'OCEAN SPLASHDOWN!');
             }
 
-            // Light physical bounce restitution on hard road/sand impacts
+            // Real physical restitution bounce (plus high-speed shallow-angle WATER SKIPPING!)
+            if (surf.type === 'water' && this.waterSkipCount < 2 && this.vel.z > 95 && impactSpeed > 12) {
+              // Real hydrodynamic skipping off the ocean surface at hyper-speed!
+              this.waterSkipCount++;
+              const skipLift = Math.min(26, impactSpeed * 0.42);
+              this.vel.y = skipLift;
+              this.vel.z *= 0.72; // Significant energy lost to gigantic water splash wall!
+              this.pitchVel += 0.65; // Nose kicks upward off wave crest!
+              this.grounded = false;
+              this.surface = 'air';
+              this.airTime = 0;
+              this.jumpStartZ = this.pos.z;
+              continue;
+            }
+
             const restitution = surf.type === 'road' ? 0.16 : surf.type === 'sand' ? 0.11 : 0.0;
             const bounceVn = impactSpeed * restitution;
             if (bounceVn > 3.6) {
               this.vel.addScaledVector(this._normal, impactSpeed + bounceVn);
               this.grounded = false;
               this.surface = 'air';
-              this.airTime = 0; // Reset airTime so micro-bounce doesn't double-count the main jump!
+              this.airTime = 0;
               this.jumpStartZ = this.pos.z;
               continue;
             }
           } else if (wasGrounded && this.surface === 'sand' && surf.type === 'water') {
             this.waterTime = 0;
-            this.cameraShake = Math.max(this.cameraShake, 0.82);
+            this.cameraShake = Math.max(this.cameraShake, 0.85);
             this.sound.triggerWaterSplash(this.vel.length() * 3.6);
-            this.particles.emitWaterSplash(this.pos, this.vel.length(), 64, subDt);
+            this.particles.emitWaterSplash(this.pos, this.vel.length(), 68, subDt);
             this.ui.showCallout('OCEAN SPLASHDOWN!');
           }
 
@@ -564,75 +674,96 @@ export class GameEngine {
           this.airTime = 0;
         }
       } else {
-        // Tires are physically in mid-air above the surface!
-        if (wasGrounded) {
+        if (wasGrounded && this.grounded) {
           this.grounded = false;
           this.surface = 'air';
           this.airTime = 0;
           this.jumpStartZ = this.pos.z;
           this.midAirSwooshPlayed = false;
-          frameAirborned = true;
         }
       }
 
-      // Check Gate Whoosh Audio Triggers (works whether grounded OR flying through a gate!)
+      // Gate Whoosh Audio Triggers
       for (const gz of GATE_TRIGGERS) {
         if (prevZ < gz && this.pos.z >= gz && !this.passedGates.has(gz)) {
           this.passedGates.add(gz);
           this.sound.triggerGateWhoosh(this.vel.length() * 3.6);
           if (gz === COURSE.APEX_GATE_Z) {
-            this.ui.showCallout('APEX · FULL SPEED!');
-            this.cameraShake = Math.max(this.cameraShake, 0.36);
+            this.ui.showCallout('APEX · MACH SPEED!');
+            this.cameraShake = Math.max(this.cameraShake, 0.42);
           }
         }
       }
     }
 
-    // Play subtle airy launch swoosh on significant mid-course crest leaps (e.g. Stage 3 summit leap!)
-    if (!this.grounded && !this.finalJumpLaunched && !this.midAirSwooshPlayed && this.airTime > 0.28) {
+    // Store smoothed telemetry
+    this.normalG = THREE.MathUtils.lerp(this.normalG, latestNormalG, Math.min(1, dt * 10));
+    this.longAccel = THREE.MathUtils.lerp(this.longAccel, latestLongAccel, Math.min(1, dt * 10));
+    this.latAccel = THREE.MathUtils.lerp(this.latAccel, latestLatAccel, Math.min(1, dt * 10));
+
+    // Mid-course crest airtime swoosh & alert
+    if (!this.grounded && !this.finalJumpLaunched && !this.midAirSwooshPlayed && this.airTime > 0.30) {
       this.midAirSwooshPlayed = true;
       this.sound.triggerJumpLaunch();
-      if (this.pos.z > COURSE.SUMMIT_Z - 40 && this.pos.z < COURSE.APEX_GATE_Z) {
-        this.ui.showCallout('CREST AIRTIME!');
+      if (this.pos.z > COURSE.SUMMIT_Z - 120 && this.pos.z < COURSE.APEX_GATE_Z) {
+        this.ui.showCallout('CREST BALLISTIC AIRTIME!');
       }
     }
 
-    // Update damped suspension spring-mass oscillation
-    const springK = 68.0;
-    const damperC = 11.5;
-    const suspAccel = -springK * this.suspensionY - damperC * this.suspensionVel;
+    // Damped spring-mass suspension ODE (k=72, c=11.5)
+    const suspAccel = -72.0 * this.suspensionY - 11.5 * this.suspensionVel;
     this.suspensionVel += suspAccel * dt;
-    this.suspensionY = THREE.MathUtils.clamp(this.suspensionY + this.suspensionVel * dt, -0.26, 0.16);
+    this.suspensionY = THREE.MathUtils.clamp(this.suspensionY + this.suspensionVel * dt, -0.28, 0.18);
 
-    // Update car pitch, yaw, and body roll naturally from 3D velocity & surface!
+    // 5. TRUE ROTATIONAL RIGID-BODY ANGULAR DYNAMICS (tau = I * alpha)
     const speedMs = this.vel.length();
     const speedKmh = speedMs * 3.6;
     if (speedKmh > this.topSpeedKmh) this.topSpeedKmh = speedKmh;
+    const rhoNow = getAirDensity(this.pos.y);
 
     if (this.grounded) {
       const surf = this.sampleSurface(this.pos.z);
-      const targetPitch = surf.type === 'water' ? 0.055 : Math.atan(surf.slope);
-      slopeDeg = THREE.MathUtils.radToDeg(targetPitch);
-      this.pitch = THREE.MathUtils.lerp(this.pitch, targetPitch, Math.min(1, dt * 15));
-      this.yaw = THREE.MathUtils.lerp(this.yaw, this.vel.x * 0.012, Math.min(1, dt * 10));
-      this.roll = THREE.MathUtils.lerp(this.roll, -ctrl.steer * 0.048, Math.min(1, dt * 10));
+      const surfPitch = surf.type === 'water' ? 0.065 : Math.atan(surf.slope);
+      slopeDeg = THREE.MathUtils.radToDeg(surfPitch);
+
+      // Weight transfer pitch squat under acceleration (+pitch) and nose-dive under braking (-pitch)!
+      const weightTransferTorque = PHYS.MASS * THREE.MathUtils.clamp(this.longAccel, -40, 35) * PHYS.CG_HEIGHT * 0.24;
+      const springPitchTorque = 185000 * (surfPitch - this.pitch) - 24000 * this.pitchVel;
+      const pitchAlpha = (springPitchTorque + weightTransferTorque) / PHYS.I_PITCH;
+      this.pitchVel += pitchAlpha * dt;
+      this.pitch = THREE.MathUtils.clamp(this.pitch + this.pitchVel * dt, -0.95, 0.85);
+
+      // Lateral weight transfer body roll torque
+      const targetRollTorque = -PHYS.MASS * THREE.MathUtils.clamp(this.latAccel, -30, 30) * PHYS.CG_HEIGHT * 0.18;
+      const springRollTorque = -48000 * this.roll - 6800 * this.rollVel;
+      const rollAlpha = (springRollTorque + targetRollTorque) / PHYS.I_ROLL;
+      this.rollVel += rollAlpha * dt;
+      this.roll = THREE.MathUtils.clamp(this.roll + this.rollVel * dt, -0.18, 0.18);
+
+      this.yaw = THREE.MathUtils.lerp(this.yaw, this.vel.x * 0.011, Math.min(1, dt * 10));
     } else {
-      // Airborne: nose smoothly pitches from launch angle downward along the ballistic velocity vector!
+      // AIRBORNE: Real aerodynamic weathervane stability from GT rear wing & body!
       const velPitch = Math.atan2(this.vel.y, Math.max(8, this.vel.z));
-      // Slight gentle nose-down gravity torque during extended flights
-      const targetAirPitch = THREE.MathUtils.clamp(velPitch * 0.85, -0.68, 0.52);
+      const qDyn = 0.5 * rhoNow * speedMs * speedMs;
+      // Restoring torque aligns nose smoothly toward the ballistic flight path vector proportional to dynamic pressure!
+      const aeroStiff = 0.26 * Math.min(qDyn, 26000) + 1800;
+      const aeroDamp = 16.0 * rhoNow * Math.min(speedMs, 260) + 3200;
+      const pitchTorque = aeroStiff * (velPitch - this.pitch) - aeroDamp * this.pitchVel;
+      this.pitchVel += (pitchTorque / PHYS.I_PITCH) * dt;
+      this.pitch = THREE.MathUtils.clamp(this.pitch + this.pitchVel * dt, -0.85, 0.72);
       slopeDeg = THREE.MathUtils.radToDeg(this.pitch);
-      this.pitch = THREE.MathUtils.lerp(this.pitch, targetAirPitch, Math.min(1, dt * 3.2));
-      this.yaw = THREE.MathUtils.lerp(this.yaw, this.vel.x * 0.008, Math.min(1, dt * 5));
-      this.roll = THREE.MathUtils.lerp(this.roll, -ctrl.steer * 0.14, Math.min(1, dt * 5));
+
+      // Gentle aerodynamic roll trim
+      const rollTorque = (-ctrl.steer * 1400 - 16000 * this.roll - 4200 * this.rollVel);
+      this.rollVel += (rollTorque / PHYS.I_ROLL) * dt;
+      this.roll = THREE.MathUtils.clamp(this.roll + this.rollVel * dt, -0.24, 0.24);
+      this.yaw = THREE.MathUtils.lerp(this.yaw, this.vel.x * 0.007, Math.min(1, dt * 4));
     }
 
-    // Continuous surface particles (rear tire smoke on steep climb, sand plumes on beach, twin ocean spray!)
+    // Surface particles (wheelspin/uphill tire smoke, beach sand plumes, twin water rooster-tails)
     if (this.grounded && this.surface === 'road') {
-      if (slopeDeg > 13 && ctrl.throttle > 0.35 && speedMs > 22) {
-        smokeIntensity = THREE.MathUtils.clamp(((slopeDeg - 11) / 18) * ctrl.throttle, 0.25, 1.0);
-      } else if (ctrl.throttle > 0.85 && speedMs > 8 && speedMs < 55) {
-        smokeIntensity = 0.65;
+      if (slopeDeg > 13 && ctrl.throttle > 0.35 && speedMs > 25) {
+        smokeIntensity = Math.max(smokeIntensity, THREE.MathUtils.clamp(((slopeDeg - 11) / 18) * ctrl.throttle, 0.3, 1.0));
       }
       if (smokeIntensity > 0.02) {
         this.particles.emitRearSmoke(this.pos, this.carRoot.quaternion, speedMs, smokeIntensity, dt);
@@ -643,10 +774,10 @@ export class GameEngine {
       this.particles.emitWaterSplash(this.pos, speedMs, 0, dt);
     }
 
-    // Update gears & RPM
+    // Update 8-speed gearbox & RPM
     this.updateGearAndRpm(speedKmh, ctrl.throttle, !this.grounded, dt);
 
-    // Brighten smoked taillights when braking!
+    // Smoked round taillight brake glow
     if (this.tailLightGlowMat && this.tailLightGlowMat.emissive) {
       const targetGlow = ctrl.brake > 0.05 ? 4.8 : 1.3;
       this.tailLightGlowMat.emissiveIntensity = THREE.MathUtils.lerp(
@@ -656,11 +787,11 @@ export class GameEngine {
       );
     }
 
-    // Spin wheels (slows down smoothly when airborne unless throttling!) & steer front wheels
+    // Wheel rotation & front wheel steering
     const wheelRadius = 0.33;
-    const wheelSpeed = this.grounded ? speedMs : (speedMs * 0.45 + ctrl.throttle * 38);
+    const wheelSpeed = this.grounded ? speedMs : (speedMs * 0.40 + ctrl.throttle * 45);
     this.wheelSpin += (wheelSpeed / wheelRadius) * dt;
-    const frontSteerAngle = -ctrl.steer * 0.24;
+    const frontSteerAngle = -ctrl.steer * 0.22;
     if (this.wheels.fl) {
       this.wheels.fl.rotation.order = 'YXZ';
       this.wheels.fl.rotation.y = frontSteerAngle;
@@ -683,7 +814,7 @@ export class GameEngine {
       }
     }
 
-    // Update Web Audio real-time synth (drops road/load instantly whenever airborne!)
+    // Real-time Web Audio synth
     this.sound.update({
       speedKmh,
       rpmNorm: this.rpmNorm,
@@ -697,8 +828,6 @@ export class GameEngine {
       started: this.started,
       finished: this.finished
     }, dt);
-
-    return frameAirborned;
   }
 
   finishRun() {
@@ -718,7 +847,7 @@ export class GameEngine {
     this.carRoot.position.copy(this.pos);
     this.carRoot.rotation.order = 'YXZ';
     this.carRoot.rotation.y = this.yaw;
-    this.carRoot.rotation.x = -this.pitch - this.suspensionY * 0.24;
+    this.carRoot.rotation.x = -this.pitch;
     this.carRoot.rotation.z = this.roll;
     this.carBodyPivot.position.y = this.suspensionY;
   }
@@ -761,15 +890,13 @@ export class GameEngine {
       return;
     }
 
-    // 1. Final Sky Jump dramatic overhead-rear aerial view looking down over roof & GT wing at beach/ocean!
     const isFinalFlight = this.finalJumpLaunched && !this.grounded;
     this.jumpCamBlend = THREE.MathUtils.lerp(
       this.jumpCamBlend,
       isFinalFlight ? 1.0 : 0.0,
-      Math.min(1, dt * (isFinalFlight ? 1.65 : 4.2))
+      Math.min(1, dt * (isFinalFlight ? 1.55 : 4.2))
     );
 
-    // 2. Mid-course Crest Leap camera lift so player feels the massive gap below tires!
     const isCrestAir = !this.grounded && !this.finalJumpLaunched && this.airTime > 0.12;
     this.crestCamBlend = THREE.MathUtils.lerp(
       this.crestCamBlend,
@@ -777,40 +904,37 @@ export class GameEngine {
       Math.min(1, dt * (isCrestAir ? 3.2 : 5.0))
     );
 
-    const chaseDist = 7.8 + THREE.MathUtils.clamp((speedKmh - 180) / 280, 0, 1) * 1.5 + this.crestCamBlend * 2.6;
-    const chaseHeight = 2.85 + Math.max(0, -this.pitch) * 2.0 + this.crestCamBlend * 2.4;
+    const chaseDist = 7.8 + THREE.MathUtils.clamp((speedKmh - 200) / 800, 0, 1) * 2.1 + this.crestCamBlend * 2.8;
+    const chaseHeight = 2.85 + Math.max(0, -this.pitch) * 2.2 + this.crestCamBlend * 2.5;
     const backDir = new THREE.Vector3(0, 0, -1).applyEuler(
-      new THREE.Euler(-this.pitch * 0.52, this.yaw, 0, 'YXZ')
+      new THREE.Euler(-this.pitch * 0.50, this.yaw, 0, 'YXZ')
     );
     const normalCamPos = this.pos.clone()
       .addScaledVector(backDir, chaseDist)
       .add(new THREE.Vector3(0, chaseHeight, 0));
 
-    // Scenic sweeping aerial rear-overhead angle during final sky flight
-    // Shows car roof, rear wing, green coastal hills, golden-white beach, turquoise surf, & deep blue ocean!
     const airCamPos = new THREE.Vector3(
       this.pos.x * 0.88,
-      this.pos.y + 11.5,
-      this.pos.z - 10.5
+      this.pos.y + 12.2,
+      this.pos.z - 11.2
     );
     const desiredPos = normalCamPos.lerp(airCamPos, this.jumpCamBlend);
 
     const normalLook = new THREE.Vector3(
       this.pos.x * 0.82,
-      this.pos.y + 1.4 + Math.sin(this.pitch) * 16 - this.crestCamBlend * 3.5,
-      this.pos.z + 28
+      this.pos.y + 1.4 + Math.sin(this.pitch) * 18 - this.crestCamBlend * 3.8,
+      this.pos.z + 32
     );
     const airLook = new THREE.Vector3(
       this.pos.x * 0.65,
       this.pos.y - 16,
-      this.pos.z + 38
+      this.pos.z + 42
     );
     const desiredLook = normalLook.lerp(airLook, this.jumpCamBlend);
 
-    // Impact shake + subtle high-speed road vibration
     this.cameraShake = Math.max(0, this.cameraShake - dt * 1.9);
-    const speedVib = speedKmh > 330 && this.grounded && this.surface === 'road'
-      ? ((speedKmh - 330) / 150) * 0.08
+    const speedVib = speedKmh > 450 && this.grounded && this.surface === 'road'
+      ? ((speedKmh - 450) / 600) * 0.11
       : 0;
     const totalShake = this.cameraShake * 0.48 + speedVib;
     if (totalShake > 0.002) {
@@ -823,8 +947,9 @@ export class GameEngine {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
 
-    const speedNorm = THREE.MathUtils.clamp(speedKmh / 460, 0, 1);
-    const targetFov = 59 + Math.pow(speedNorm, 1.35) * 32 + this.jumpCamBlend * 5 + this.crestCamBlend * 4;
+    // Wide cinematic hyper-speed FOV scaling up to 100 deg at 1,000+ km/h!
+    const speedNorm = THREE.MathUtils.clamp(speedKmh / 1020, 0, 1);
+    const targetFov = 59 + Math.pow(speedNorm, 1.18) * 39 + this.jumpCamBlend * 4 + this.crestCamBlend * 3;
     this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, Math.min(1, dt * 6));
     this.camera.fov = this.currentFov;
     this.camera.updateProjectionMatrix();
@@ -870,13 +995,16 @@ export class GameEngine {
     const stageInfo = getStageInfo(this.pos.z, this.surface, this.finalJumpLaunched);
     const progress = THREE.MathUtils.clamp(this.pos.z / COURSE.FINISH_Z, 0, 1);
     const liveJumpDist = !this.grounded ? Math.max(0, this.pos.z - this.jumpStartZ) : 0;
+    const speedMs = this.vel.length();
 
     this.ui.update({
       stageId: stageInfo.id,
       stageName: stageInfo.name,
       progress,
       elapsed: this.elapsed,
-      speedKmh: this.vel.length() * 3.6,
+      speedKmh: speedMs * 3.6,
+      mach: speedMs / PHYS.SPEED_OF_SOUND,
+      normalG: this.normalG,
       gear: this.gear,
       rpmNorm: this.rpmNorm,
       isAirborne: !this.grounded,

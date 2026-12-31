@@ -1,210 +1,199 @@
 import * as THREE from 'three';
 
 /**
- * Control points along the continuous sky mega-ramp course (+Z forward).
- * Sculpted with intentional convex crests (Stage 1->2 crest, Stage 3->4 summit crest)
- * so high-speed driving launches naturally off the road via 3D inertia & gravity,
- * while braking with the Mascon keeps tires planted along the slope!
+ * Analytical C2-smooth slope profile for the 9.55 km hyper-speed sky mega-ramp.
+ * Defining slope(z) directly eliminates cubic-spline overshoot/wiggles so
+ * road curvature kappa(z) is mathematically exact for 1,000+ km/h real Earth gravity!
  */
-const CONTROL_POINTS = [
-  { z: -60,  y: 135 },
-  { z: 0,    y: 140 },   // Start line (Stage 1: Orange-Red Intro Ramp)
-  { z: 420,  y: 186 },   // Fast rising orange ramp (~6.3 deg)
-  { z: 980,  y: 266 },   // Steepening slightly (~8.1 deg) before Stage 1->2 crest
-  { z: 1185, y: 292 },   // Convex crest! High speed (>340 km/h) catches air onto highway!
-  { z: 1310, y: 288 },   // Car-lined gray asphalt straight landing zone
-  { z: 2050, y: 288 },   // End of flat car-lined highway -> White arch slope
-  { z: 2360, y: 318 },   // Ascending under white arches
-  { z: 2660, y: 350 },   // Yellow-black hazard frame gate at z=2600
-  { z: 2860, y: 405 },   // Transitioning into extreme skyward climb
-  { z: 3260, y: 635 },   // ~30 deg ultra-steep climb toward clouds
-  { z: 3600, y: 805 },   // High-load climb, speed drops to 240-255 km/h
-  { z: 3745, y: 838 },   // Dramatic summit crest peak!
-  { z: 3845, y: 816 },   // Sharp drop-off! High speed launches far off the crest; braking hugs the slope!
-  { z: 4140, y: 580 },   // Steep plunge through blue striped gates (~-38 deg)
-  { z: 4430, y: 320 },   // Wide gray plunge straight + APEX orange/blue arch
-  { z: 4535, y: 242 },   // Sweeping smoothly into launch bowl
-  { z: 4610, y: 212 },   // Bowl transition nadir
-  { z: 4675, y: 219 },   // Curving smoothly skyward
-  { z: 4740, y: 242 }    // Launch lip (+20.5 deg skyward jump at y=242m!)
-];
+function smoothstep01(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+function smootherstep01(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * c * (c * (c * 6 - 15) + 10);
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
 
 export const COURSE = {
   START_Z: 0,
-  LAUNCH_Z: 4740,
-  BEACH_START_Z: 4930,
-  SHORELINE_Z: 5500,
-  FINISH_Z: 5660,
+  LAUNCH_Z: 9550,
+  BEACH_START_Z: 9900,
+  SHORELINE_Z: 11380,     // 1,480m scenic white beach bay: 400-800 km/h lands on beach; 950-1,060 km/h reaches turquoise/offshore sea!
+  FINISH_Z: 11780,
   OCEAN_Y: 0,
-  PLUNGE_MARKER_START_Z: 3830,
+  PLUNGE_MARKER_START_Z: 7200,
 
   // Key landmark Z coordinates
-  INTRO_GATE_Z: 980,
-  HIGHWAY_START_Z: 1240,
-  HIGHWAY_END_Z: 2040,
-  WHITE_ARCH_START_Z: 2070,
-  WHITE_ARCH_END_Z: 2450,
-  YELLOW_GATE_Z: 2600,
-  CLIMB_START_Z: 2740,
-  SUMMIT_Z: 3745,
-  BLUE_GATE_1_Z: 3985,
-  BLUE_GATE_2_Z: 4195,
-  APEX_GATE_Z: 4435,
-  JUMP_RAMP_START_Z: 4565
+  INTRO_GATE_Z: 1850,
+  HIGHWAY_START_Z: 2450,
+  HIGHWAY_END_Z: 3920,
+  WHITE_ARCH_START_Z: 4000,
+  WHITE_ARCH_END_Z: 4760,
+  YELLOW_GATE_Z: 4980,
+  CLIMB_START_Z: 5250,
+  SUMMIT_Z: 7100,
+  BLUE_GATE_1_Z: 7520,
+  BLUE_GATE_2_Z: 7920,
+  APEX_GATE_Z: 8740,
+  JUMP_RAMP_START_Z: 9020
 };
 
 export const STAGES = [
-  { id: 1, startZ: -100, endZ: 1240, name: '高速オレンジスロープ', callout: 'STAGE 1 · ORANGE BOOST RAMP' },
-  { id: 2, startZ: 1240, endZ: 2720, name: 'ハイウェイ＆アーチ坂', callout: 'STAGE 2 · ARCHWAY HIGHWAY' },
-  { id: 3, startZ: 2720, endZ: 3810, name: '天空への超急勾配', callout: 'STAGE 3 · SKYWARD CLIMB' },
-  { id: 4, startZ: 3810, endZ: 4565, name: '絶景の超急降下・APEX', callout: 'STAGE 4 · OCEAN PLUNGE' },
-  { id: 5, startZ: 4565, endZ: 5250, name: '最終大ジャンプ＆フライト', callout: 'STAGE 5 · SKY FLIGHT!' },
-  { id: 6, startZ: 5250, endZ: 9999, name: '白浜着地＆オーシャンゴール', callout: 'STAGE 6 · SPLASHDOWN!' }
+  { id: 1, startZ: -150, endZ: 2450, name: '高速オレンジスロープ', callout: 'STAGE 1 · HYPER BOOST RAMP' },
+  { id: 2, startZ: 2450, endZ: 5220, name: 'ハイウェイ＆アーチ坂', callout: 'STAGE 2 · ARCHWAY HIGHWAY' },
+  { id: 3, startZ: 5220, endZ: 7180, name: '天空への超急勾配', callout: 'STAGE 3 · STRATOSPHERE CLIMB' },
+  { id: 4, startZ: 7180, endZ: 9020, name: '絶景の超急降下・APEX', callout: 'STAGE 4 · 1000 KM/H PLUNGE' },
+  { id: 5, startZ: 9020, endZ: 10000, name: '最終大ジャンプ＆フライト', callout: 'STAGE 5 · BALLISTIC SKY FLIGHT!' },
+  { id: 6, startZ: 10000, endZ: 99999, name: '白浜着地＆オーシャンゴール', callout: 'STAGE 6 · SPLASHDOWN!' }
 ];
 
-// Precompute Fritsch-Carlson monotone cubic Hermite tangents
-const N = CONTROL_POINTS.length;
-const zs = CONTROL_POINTS.map((p) => p.z);
-const ys = CONTROL_POINTS.map((p) => p.y);
-const tangents = new Float64Array(N);
-
-{
-  const deltas = new Float64Array(N - 1);
-  const hs = new Float64Array(N - 1);
-  for (let i = 0; i < N - 1; i++) {
-    hs[i] = zs[i + 1] - zs[i];
-    deltas[i] = (ys[i + 1] - ys[i]) / hs[i];
-  }
-  tangents[0] = deltas[0];
-  tangents[N - 1] = deltas[N - 2];
-  for (let i = 1; i < N - 1; i++) {
-    if (deltas[i - 1] * deltas[i] <= 0) {
-      tangents[i] = 0;
-    } else {
-      const w1 = 2 * hs[i] + hs[i - 1];
-      const w2 = hs[i] + 2 * hs[i - 1];
-      tangents[i] = (w1 + w2) / (w1 / deltas[i - 1] + w2 / deltas[i]);
-    }
-  }
-}
-
-function findSegment(z) {
-  let lo = 0;
-  let hi = N - 2;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (z < zs[mid]) hi = mid - 1;
-    else if (z > zs[mid + 1]) lo = mid + 1;
-    else return mid;
-  }
-  return Math.max(0, Math.min(N - 2, lo));
-}
-
 /**
- * Track surface elevation Y at coordinate Z (valid for z <= COURSE.LAUNCH_Z).
- */
-export function getTrackY(z) {
-  if (z <= zs[0]) return ys[0];
-  if (z >= zs[N - 1]) return ys[N - 1];
-
-  const i = findSegment(z);
-  const h = zs[i + 1] - zs[i];
-  const t = (z - zs[i]) / h;
-  const t2 = t * t;
-  const t3 = t2 * t;
-
-  const h00 = 2 * t3 - 3 * t2 + 1;
-  const h10 = t3 - 2 * t2 + t;
-  const h01 = -2 * t3 + 3 * t2;
-  const h11 = t3 - t2;
-
-  return h00 * ys[i] + h10 * h * tangents[i] + h01 * ys[i + 1] + h11 * h * tangents[i + 1];
-}
-
-/**
- * First derivative dy/dz of the track surface at coordinate Z.
+ * Exact C2-smooth analytical track slope dy/dz.
+ * Zero unintended convex kinks anywhere; intentional high-speed drop-off crest at z=7100..7420!
  */
 export function getTrackSlope(z) {
-  if (z <= zs[0]) return tangents[0];
-  if (z >= zs[N - 1]) return tangents[N - 1];
+  if (z <= 2000) {
+    // Stage 1: Wide orange boost ramp (+5.4 deg)
+    return 0.095;
+  }
+  if (z <= 2550) {
+    // Smooth broad crest onto Stage 2 car-lined highway (vLift > 1,400 km/h)
+    return lerp(0.095, 0.0, smootherstep01((z - 2000) / 550));
+  }
+  if (z <= 3900) {
+    // Stage 2A: Flat car-lined asphalt highway
+    return 0.0;
+  }
+  if (z <= 4950) {
+    // Stage 2B: White arch slope -> Yellow/Black hazard gate (strictly concave upward)
+    return lerp(0.0, 0.16, smootherstep01((z - 3900) / 1050));
+  }
+  if (z <= 5550) {
+    // Stage 3 entry: Smooth concave curve upward into steep +24.7 deg skyward climb
+    return lerp(0.16, 0.46, smootherstep01((z - 4950) / 600));
+  }
+  if (z <= 7100) {
+    // Broad 1,550m rounding up to horizontal 0-deg summit at z=7100 (|k_max| ~ 3.9e-4 -> vLift > 1,080 km/h!)
+    return lerp(0.46, 0.0, smoothstep01((z - 5550) / 1550));
+  }
+  if (z <= 7400) {
+    // INTENTIONAL SUMMIT DROP-OFF CREST!
+    // Drops 0 -> -0.22 over 300m (vLift ~ 680 km/h):
+    // MAX speed (~870 km/h) launches horizontally for an epic leap onto the blue plunge;
+    // braking below ~620 km/h keeps tires 100% planted down the blue descent gates!
+    return lerp(0.0, -0.22, smoothstep01((z - 7100) / 300));
+  }
+  if (z <= 8280) {
+    // Stage 4: Smoothly steepening from -12.4 deg -> -27.5 deg (rockets past 1,030-1,070 km/h!)
+    return lerp(-0.22, -0.52, smootherstep01((z - 7400) / 880));
+  }
+  if (z <= 8860) {
+    // Peak hyper-speed -27.5 deg plunge straight through APEX arch (1,020-1,070 km/h!)
+    return -0.52;
+  }
+  if (z <= 9550) {
+    // Stage 5: Sweeping strictly concave compression bowl (-27.5 deg -> +10.5 deg launch lip, ~4G compression!)
+    return lerp(-0.52, 0.185, smootherstep01((z - 8860) / 690));
+  }
+  return 0.185;
+}
 
-  const i = findSegment(z);
-  const h = zs[i + 1] - zs[i];
-  const t = (z - zs[i]) / h;
-  const t2 = t * t;
+// Pre-integrate exact elevation table at 1m resolution from z = -120 .. 9560
+const Z_MIN = -120;
+const Z_MAX = 9560;
+const TABLE_LEN = Z_MAX - Z_MIN + 1;
+const yTable = new Float64Array(TABLE_LEN);
 
-  const dh00 = 6 * t2 - 6 * t;
-  const dh10 = 3 * t2 - 4 * t + 1;
-  const dh01 = -6 * t2 + 6 * t;
-  const dh11 = 3 * t2 - 2 * t;
+{
+  yTable[0] = 0;
+  for (let i = 1; i < TABLE_LEN; i++) {
+    const z0 = Z_MIN + i - 1;
+    const z1 = Z_MIN + i;
+    const s0 = getTrackSlope(z0);
+    const sm = getTrackSlope(z0 + 0.5);
+    const s1 = getTrackSlope(z1);
+    yTable[i] = yTable[i - 1] + (s0 + 4 * sm + s1) / 6;
+  }
+  // Anchor final launch lip cleanly at y = 248m above the ocean!
+  const shift = 248 - yTable[COURSE.LAUNCH_Z - Z_MIN];
+  for (let i = 0; i < TABLE_LEN; i++) {
+    yTable[i] += shift;
+  }
+}
 
-  return (dh00 * ys[i] + dh10 * h * tangents[i] + dh01 * ys[i + 1] + dh11 * h * tangents[i + 1]) / h;
+export function getTrackY(z) {
+  if (z <= Z_MIN) return yTable[0] + getTrackSlope(Z_MIN) * (z - Z_MIN);
+  if (z >= Z_MAX) return yTable[TABLE_LEN - 1] + getTrackSlope(Z_MAX) * (z - Z_MAX);
+  const f = z - Z_MIN;
+  const idx = Math.floor(f);
+  const frac = f - idx;
+  return yTable[idx] + (yTable[idx + 1] - yTable[idx]) * frac;
 }
 
 /**
- * Track pitch angle in radians (+ uphill, - downhill).
+ * Exact signed road curvature d2y/dz2 / (1 + y'^2)^(3/2) for real centripetal G-load calculation.
  */
+export function getTrackCurvature(z) {
+  const eps = 1.5;
+  const s1 = getTrackSlope(z - eps);
+  const s2 = getTrackSlope(z + eps);
+  const d2y = (s2 - s1) / (2 * eps);
+  const s = 0.5 * (s1 + s2);
+  return d2y / Math.pow(1 + s * s, 1.5);
+}
+
 export function getTrackPitchRad(z) {
   return Math.atan(getTrackSlope(z));
 }
 
-/**
- * Road half-width in meters at coordinate Z.
- */
 export function getTrackHalfWidth(z) {
-  if (z < 1180) return 10.5;
-  if (z < 1260) return THREE.MathUtils.lerp(10.5, 13.0, (z - 1180) / 80);
-  if (z < 2040) return 13.0;
-  if (z < 2140) return THREE.MathUtils.lerp(13.0, 10.5, (z - 2040) / 100);
-  if (z < 3700) return 10.5;
-  if (z < 3860) return THREE.MathUtils.lerp(10.5, 12.5, (z - 3700) / 160);
-  if (z < 4560) return 12.5;
-  if (z < 4640) return THREE.MathUtils.lerp(12.5, 11.0, (z - 4560) / 80);
-  return 11.0;
+  if (z < 2300) return 11.5;
+  if (z < 2480) return THREE.MathUtils.lerp(11.5, 14.0, (z - 2300) / 180);
+  if (z < 3920) return 14.0;
+  if (z < 4100) return THREE.MathUtils.lerp(14.0, 11.5, (z - 3920) / 180);
+  if (z < 7060) return 11.5;
+  if (z < 7320) return THREE.MathUtils.lerp(11.5, 13.5, (z - 7060) / 260);
+  if (z < 9000) return 13.5;
+  if (z < 9150) return THREE.MathUtils.lerp(13.5, 12.0, (z - 9000) / 150);
+  return 12.0;
 }
 
-/**
- * Safe drivable lateral half-width (respecting parked cars on highway & guardrails).
- */
 export function getDrivableHalfWidth(z) {
-  if (z >= COURSE.HIGHWAY_START_Z - 10 && z <= COURSE.HIGHWAY_END_Z + 10) {
-    return 6.6;
+  if (z >= COURSE.HIGHWAY_START_Z - 15 && z <= COURSE.HIGHWAY_END_Z + 15) {
+    return 7.4;
   }
-  if (z >= COURSE.SUMMIT_Z - 70 && z <= COURSE.SUMMIT_Z + 55) {
-    return 6.8;
+  if (z >= COURSE.SUMMIT_Z - 110 && z <= COURSE.SUMMIT_Z + 80) {
+    return 7.6;
   }
   return getTrackHalfWidth(z) - 2.3;
 }
 
 /**
- * Continuous coastal terrain, sandy beach, and shallow seabed elevation for all Z.
- * Smoothly merges lush green backshore -> wide golden-white sandy beach -> turquoise seabed.
+ * Continuous coastal terrain, expansive sandy beach, and shallow seabed elevation.
  */
 export function getBeachGroundY(z) {
   if (z < COURSE.BEACH_START_Z) {
-    const t = Math.min(1, Math.max(0, (COURSE.BEACH_START_Z - z) / 550));
-    return 5.2 + t * t * 26.0;
+    const t = Math.min(1, Math.max(0, (COURSE.BEACH_START_Z - z) / 900));
+    return 6.5 + t * t * 34.0;
   }
   if (z <= COURSE.SHORELINE_Z) {
     const t = (z - COURSE.BEACH_START_Z) / (COURSE.SHORELINE_Z - COURSE.BEACH_START_Z);
-    return THREE.MathUtils.lerp(5.2, 0.0, Math.pow(t, 0.88));
+    return THREE.MathUtils.lerp(6.5, 0.0, Math.pow(t, 0.88));
   }
-  // Shallow turquoise seabed gradually descending underwater
-  const w = Math.min(1, (z - COURSE.SHORELINE_Z) / 650);
-  return -w * 4.2;
+  const w = Math.min(1, (z - COURSE.SHORELINE_Z) / 1100);
+  return -w * 6.0;
 }
 
-/**
- * Approximate slope dy/dz of the coastal ground / beach surface.
- */
 export function getBeachGroundSlope(z) {
-  const eps = 1.0;
+  const eps = 2.0;
   return (getBeachGroundY(z + eps) - getBeachGroundY(z - eps)) / (2 * eps);
 }
 
-/**
- * Returns active stage descriptor for a given Z coordinate & surface state.
- */
 export function getStageInfo(z, surface = 'road', finalJumpLaunched = false) {
   if (surface === 'sand' || surface === 'water') {
     return STAGES[5];

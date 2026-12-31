@@ -53,6 +53,8 @@ export class ControlsUI {
 
     this.speedValue = document.getElementById('speed-value');
     this.gearValue = document.getElementById('gear-value');
+    this.machValue = document.getElementById('mach-value');
+    this.gforceValue = document.getElementById('gforce-value');
     this.tachoContainer = document.getElementById('tacho-segments');
     this.tachoSegs = [];
 
@@ -358,11 +360,22 @@ export class ControlsUI {
     this.progressFill.style.width = `${Math.round(telemetry.progress * 100)}%`;
     this.hudTimer.textContent = this.formatTime(telemetry.elapsed);
 
-    // Update speedometer & gear
+    // Update speedometer, Mach number, G-force, & gear
     const spd = Math.round(telemetry.speedKmh);
     this.speedValue.textContent = String(spd);
-    this.speedValue.classList.toggle('hyper', spd >= 395);
+    this.speedValue.classList.toggle('hyper', spd >= 400 && spd < 800);
+    this.speedValue.classList.toggle('mach', spd >= 800);
     this.gearValue.textContent = String(telemetry.gear);
+
+    if (this.machValue) {
+      const m = telemetry.mach || 0;
+      this.machValue.textContent = `MACH ${m.toFixed(2)}`;
+      this.machValue.classList.toggle('active-mach', m >= 0.65);
+    }
+    if (this.gforceValue) {
+      const g = telemetry.normalG ?? 1.0;
+      this.gforceValue.textContent = `${g.toFixed(1)} G`;
+    }
 
     // Update tachometer LED segments (turns bright red on high RPM!)
     const litCount = Math.round(Math.max(0, Math.min(1, telemetry.rpmNorm)) * TACHO_COUNT);
@@ -388,9 +401,9 @@ export class ControlsUI {
     const h = this.speedCanvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Intensity ramps cleanly above 270 km/h and gets super vivid > 400 km/h!
-    const raw = (speedKmh - 265) / 185;
-    const intensity = Math.max(0, Math.min(1, raw)) * (isAirborne ? 0.65 : 1.0);
+    // Scales progressively from 320 km/h up to intense transonic streaks at 900-1,050+ km/h!
+    const raw = (speedKmh - 320) / 680;
+    const intensity = Math.max(0, Math.min(1, raw)) * (isAirborne ? 0.68 : 1.0);
     if (intensity <= 0.02) return;
 
     const cx = w * 0.5;

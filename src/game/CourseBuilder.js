@@ -197,32 +197,38 @@ export class CourseBuilder {
       metalness: 0.14
     });
 
+    const blueStart = 7220;
+    const blueEnd = 8020;
+
     // Stage 1: Orange-Red intro ramp
-    this.courseGroup.add(this.createRoadStrip(-55, COURSE.HIGHWAY_START_Z, 12, orangeMat, 26));
+    this.courseGroup.add(this.createRoadStrip(-90, COURSE.HIGHWAY_START_Z, 18, orangeMat, 28));
     // Stage 2A: Car-lined gray asphalt straight with long black center tire marks
-    this.courseGroup.add(this.createRoadStrip(COURSE.HIGHWAY_START_Z, COURSE.HIGHWAY_END_Z, 12, highwayMat, 28));
+    this.courseGroup.add(this.createRoadStrip(COURSE.HIGHWAY_START_Z, COURSE.HIGHWAY_END_Z, 18, highwayMat, 30));
     // Stage 2B + Stage 3: White arch slope -> Yellow/Black gate -> Extreme steep skyward climb -> Summit
-    this.courseGroup.add(this.createRoadStrip(COURSE.HIGHWAY_END_Z, 3890, 10, grayRampMat, 26));
+    this.courseGroup.add(this.createRoadStrip(COURSE.HIGHWAY_END_Z, blueStart, 16, grayRampMat, 28));
     // Stage 4A: Blue horizontal striped steep plunge zone
-    this.courseGroup.add(this.createRoadStrip(3890, 4295, 8, blueDescentMat, 22));
+    this.courseGroup.add(this.createRoadStrip(blueStart, blueEnd, 14, blueDescentMat, 24));
     // Stage 4B: Wide gray plunge straight + APEX gate
-    this.courseGroup.add(this.createRoadStrip(4295, COURSE.JUMP_RAMP_START_Z, 8, grayRampMat, 26));
+    this.courseGroup.add(this.createRoadStrip(blueEnd, COURSE.JUMP_RAMP_START_Z, 14, grayRampMat, 28));
     // Stage 5: Final orange-red super jump launch ramp!
-    this.courseGroup.add(this.createRoadStrip(COURSE.JUMP_RAMP_START_Z, COURSE.LAUNCH_Z, 5, orangeMat, 20));
+    this.courseGroup.add(this.createRoadStrip(COURSE.JUMP_RAMP_START_Z, COURSE.LAUNCH_Z, 8, orangeMat, 22));
 
     // Continuous solid structural underside beam
     const deckOrangeSide = new THREE.MeshStandardMaterial({ color: 0xb83010, roughness: 0.6, metalness: 0.2 });
     const deckSteelSide = new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.55, metalness: 0.35 });
     const deckBlueSide = new THREE.MeshStandardMaterial({ color: 0x0a64c8, roughness: 0.4, metalness: 0.3 });
 
-    this.courseGroup.add(this.createRoadUndersideBox(-55, COURSE.HIGHWAY_START_Z, 16, 3.8, deckOrangeSide));
-    this.courseGroup.add(this.createRoadUndersideBox(COURSE.HIGHWAY_START_Z, 3890, 14, 4.2, deckSteelSide));
-    this.courseGroup.add(this.createRoadUndersideBox(3890, 4295, 10, 4.2, deckBlueSide));
-    this.courseGroup.add(this.createRoadUndersideBox(4295, COURSE.JUMP_RAMP_START_Z, 10, 4.2, deckSteelSide));
-    this.courseGroup.add(this.createRoadUndersideBox(COURSE.JUMP_RAMP_START_Z, COURSE.LAUNCH_Z, 6, 4.6, deckOrangeSide));
+    this.courseGroup.add(this.createRoadUndersideBox(-90, COURSE.HIGHWAY_START_Z, 24, 4.0, deckOrangeSide));
+    this.courseGroup.add(this.createRoadUndersideBox(COURSE.HIGHWAY_START_Z, blueStart, 22, 4.5, deckSteelSide));
+    this.courseGroup.add(this.createRoadUndersideBox(blueStart, blueEnd, 16, 4.5, deckBlueSide));
+    this.courseGroup.add(this.createRoadUndersideBox(blueEnd, COURSE.JUMP_RAMP_START_Z, 16, 4.5, deckSteelSide));
+    this.courseGroup.add(this.createRoadUndersideBox(COURSE.JUMP_RAMP_START_Z, COURSE.LAUNCH_Z, 10, 4.8, deckOrangeSide));
   }
 
   buildSideGuardrailsAndUnderTruss() {
+    const blueStart = 7220;
+    const blueEnd = 8020;
+
     // Sleek continuous safety curbs along left and right edges
     const curbOrangeMat = new THREE.MeshStandardMaterial({ color: 0xff6b24, roughness: 0.45, metalness: 0.15 });
     const curbWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.15 });
@@ -249,7 +255,6 @@ export class CourseBuilder {
           const xIn = side * (hw - 0.1);
           const xOut = side * (hw + 0.55);
           const b = i * 4;
-          // 0: inner bottom, 1: inner top, 2: outer top, 3: outer bottom
           positions[(b + 0) * 3] = xIn;  positions[(b + 0) * 3 + 1] = y;          positions[(b + 0) * 3 + 2] = z;
           positions[(b + 1) * 3] = xIn;  positions[(b + 1) * 3 + 1] = y + height; positions[(b + 1) * 3 + 2] = z;
           positions[(b + 2) * 3] = xOut; positions[(b + 2) * 3 + 1] = y + height; positions[(b + 2) * 3 + 2] = z;
@@ -276,21 +281,20 @@ export class CourseBuilder {
       }
     };
 
-    addCurbRail(-55, COURSE.HIGHWAY_START_Z, 16, 0.95, curbOrangeMat);
-    addCurbRail(COURSE.HIGHWAY_START_Z, 3890, 14, 1.05, curbWhiteMat);
-    // Tall glowing blue side walls along the blue descent gate section!
-    addCurbRail(3890, 4295, 10, 2.6, curbBlueMat);
-    addCurbRail(4295, COURSE.JUMP_RAMP_START_Z, 10, 1.15, curbWhiteMat);
-    addCurbRail(COURSE.JUMP_RAMP_START_Z, COURSE.LAUNCH_Z, 6, 1.25, curbOrangeMat);
+    addCurbRail(-90, COURSE.HIGHWAY_START_Z, 24, 1.0, curbOrangeMat);
+    addCurbRail(COURSE.HIGHWAY_START_Z, blueStart, 22, 1.1, curbWhiteMat);
+    addCurbRail(blueStart, blueEnd, 16, 2.8, curbBlueMat);
+    addCurbRail(blueEnd, COURSE.JUMP_RAMP_START_Z, 16, 1.2, curbWhiteMat);
+    addCurbRail(COURSE.JUMP_RAMP_START_Z, COURSE.LAUNCH_Z, 10, 1.3, curbOrangeMat);
 
-    // Tall steel support towers descending toward the landscape below for monumental scale
-    const pillarGeo = new THREE.CylinderGeometry(1.4, 2.3, 1, 6);
+    // Tall steel support towers descending toward the landscape below
+    const pillarGeo = new THREE.CylinderGeometry(1.6, 2.6, 1, 6);
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.65, metalness: 0.35 });
     const pillarPositions = [];
-    for (let z = 120; z <= 4620; z += 220) {
+    for (let z = 220; z <= 8980; z += 340) {
       const y = getTrackY(z) - 3.5;
-      const hw = getTrackHalfWidth(z) - 2.4;
-      const height = Math.min(340, y - 10);
+      const hw = getTrackHalfWidth(z) - 2.6;
+      const height = Math.min(480, y - 10);
       if (height > 20) {
         pillarPositions.push({ x: -hw, y: y - height * 0.5, z, h: height });
         pillarPositions.push({ x: hw, y: y - height * 0.5, z, h: height });
@@ -557,25 +561,25 @@ export class CourseBuilder {
       0x94a3b8  // Metallic silver
     ];
 
-    // Stage 1: Ahead cars on the orange ramp (kept slightly off-center so you blast smoothly past them!)
-    this.trafficSlots.push({ x: 5.4, z: 320, color: 0xe62626, yaw: 0 });
-    this.trafficSlots.push({ x: -5.6, z: 680, color: 0x1d68f0, yaw: 0 });
+    // Stage 1: Ahead cars on the orange ramp (kept off-center so you blast past at 600+ km/h!)
+    this.trafficSlots.push({ x: 6.2, z: 620, color: 0xe62626, yaw: 0 });
+    this.trafficSlots.push({ x: -6.4, z: 1380, color: 0x1d68f0, yaw: 0 });
 
-    // Stage 2A: Dense rows of colorful cars lining BOTH sides of the straight highway!
+    // Stage 2A: Colorful cars lining BOTH sides of the straight highway!
     let colorIdx = 0;
-    for (let z = COURSE.HIGHWAY_START_Z + 22; z <= COURSE.HIGHWAY_END_Z - 18; z += 14.5) {
+    for (let z = COURSE.HIGHWAY_START_Z + 30; z <= COURSE.HIGHWAY_END_Z - 25; z += 24) {
       const hw = getTrackHalfWidth(z);
-      const xSide = hw - 2.65; // Parked cleanly on the outer lane shoulders
+      const xSide = hw - 2.8;
       this.trafficSlots.push({
         x: -xSide,
-        z: z + (colorIdx % 2) * 1.4,
+        z: z + (colorIdx % 2) * 2.0,
         color: palette[colorIdx % palette.length],
         yaw: 0.04
       });
       colorIdx++;
       this.trafficSlots.push({
         x: xSide,
-        z: z + ((colorIdx + 1) % 2) * 1.6,
+        z: z + ((colorIdx + 1) % 2) * 2.2,
         color: palette[(colorIdx + 2) % palette.length],
         yaw: -0.04
       });
@@ -584,28 +588,22 @@ export class CourseBuilder {
 
     // Stage 3 Summit overlook: Colorful cars staged on the sides near the cloud-high peak!
     const summitSpots = [
-      { x: -7.5, z: COURSE.SUMMIT_Z - 48, color: 0xf5c400 },
-      { x: 7.5,  z: COURSE.SUMMIT_Z - 30, color: 0xe62626 },
-      { x: -7.6, z: COURSE.SUMMIT_Z - 6,  color: 0x1d68f0 },
-      { x: 7.6,  z: COURSE.SUMMIT_Z + 18, color: 0xf4f7fb },
-      { x: -7.8, z: COURSE.SUMMIT_Z + 42, color: 0xff6b1a }
+      { x: -8.6, z: COURSE.SUMMIT_Z - 85, color: 0xf5c400 },
+      { x: 8.6,  z: COURSE.SUMMIT_Z - 50, color: 0xe62626 },
+      { x: -8.6, z: COURSE.SUMMIT_Z - 12, color: 0x1d68f0 },
+      { x: 8.6,  z: COURSE.SUMMIT_Z + 28, color: 0xf4f7fb },
+      { x: -8.8, z: COURSE.SUMMIT_Z + 66, color: 0xff6b1a }
     ];
     for (const s of summitSpots) {
       this.trafficSlots.push({ x: s.x, z: s.z, color: s.color, yaw: s.x < 0 ? 0.08 : -0.08 });
     }
   }
 
-  /**
-   * Populates all parked/staged traffic cars using the Blender-exported `traffic_car.glb`
-   * (with crisp color variations & optimized cloned/shared geometries).
-   */
   populateTrafficCars(trafficModelScene) {
-    // Clear any existing fallback cars
     while (this.parkedCarsGroup.children.length > 0) {
       this.parkedCarsGroup.remove(this.parkedCarsGroup.children[0]);
     }
 
-    // Create cached colored materials per unique hex color so draw state stays fast
     const paintCache = new Map();
     const getPaintMat = (hex, templateMat) => {
       if (!paintCache.has(hex)) {
@@ -643,7 +641,6 @@ export class CourseBuilder {
       this.parkedCarsGroup.add(car);
     }
 
-    // Also add one dynamic cruising car ahead on Stage 1 intro orange ramp!
     this.paceCar = trafficModelScene
       ? trafficModelScene.clone(true)
       : this.createFallbackTrafficCar(0x0ea5e9);
@@ -654,7 +651,7 @@ export class CourseBuilder {
         }
       });
     }
-    this.paceCarZ = 140;
+    this.paceCarZ = 220;
     this.courseGroup.add(this.paceCar);
   }
 
@@ -675,10 +672,6 @@ export class CourseBuilder {
     return g;
   }
 
-  /**
-   * Creates the crisp white 3D floating distance marker ("1.2 KM" -> "0.0 KM")
-   * anchored in 3D space toward the finish shoreline during the scenic plunge & flight!
-   */
   buildFloatingDistanceMarker() {
     this.distCanvas = document.createElement('canvas');
     this.distCanvas.width = 512;
@@ -697,7 +690,7 @@ export class CourseBuilder {
     this.distSprite.visible = false;
     this.distSprite.renderOrder = 999;
     this.scene.add(this.distSprite);
-    this.redrawDistanceMarker('1.2 KM');
+    this.redrawDistanceMarker('3.9 KM');
   }
 
   redrawDistanceMarker(text) {
@@ -707,7 +700,6 @@ export class CourseBuilder {
     const ctx = this.distCtx;
     ctx.clearRect(0, 0, 512, 256);
 
-    // Subtle dark glow backdrop for crystal legibility against bright sky & clouds
     ctx.save();
     ctx.font = '900 104px Orbitron, sans-serif';
     ctx.textAlign = 'center';
@@ -718,7 +710,6 @@ export class CourseBuilder {
     ctx.fillStyle = '#ffffff';
     ctx.fillText(text, 256, 98);
 
-    // Sleek floating white target diamond / downward chevron pointer
     ctx.beginPath();
     ctx.moveTo(256, 224);
     ctx.lineTo(222, 174);
@@ -727,7 +718,6 @@ export class CourseBuilder {
     ctx.fillStyle = '#ffffff';
     ctx.fill();
 
-    // Subtle crisp ring above arrow
     ctx.lineWidth = 6;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.beginPath();
@@ -740,37 +730,32 @@ export class CourseBuilder {
   }
 
   update(dt, carPos, started) {
-    // Move the Stage 1 intro pace car smoothly up the orange ramp ahead of the player
     if (this.paceCar) {
-      if (started && this.paceCarZ < COURSE.HIGHWAY_START_Z - 40) {
-        this.paceCarZ += 72 * dt; // ~260 km/h so player catches & blasts right past it!
+      if (started && this.paceCarZ < COURSE.HIGHWAY_START_Z - 60) {
+        this.paceCarZ += 120 * dt; // ~432 km/h pace car you blow right past on the way to 800+ km/h!
       }
       const py = getTrackY(this.paceCarZ);
       const pitch = getTrackPitchRad(this.paceCarZ);
-      this.paceCar.position.set(4.5, py, this.paceCarZ);
+      this.paceCar.position.set(5.2, py, this.paceCarZ);
       this.paceCar.rotation.x = -pitch;
     }
 
-    // Update 3D floating white distance marker ("1.2 KM" counting down in real time!)
+    // Real physical distance in KM to the ocean splashdown goal!
     if (this.distSprite && carPos) {
-      if (carPos.z >= COURSE.PLUNGE_MARKER_START_Z && carPos.z < COURSE.FINISH_Z - 15) {
+      if (carPos.z >= COURSE.PLUNGE_MARKER_START_Z && carPos.z < COURSE.FINISH_Z - 20) {
         this.distSprite.visible = true;
-        // Map remaining distance from top of plunge (1.2 KM) smoothly down to finish (0.0 KM)
-        const totalSpan = COURSE.FINISH_Z - COURSE.PLUNGE_MARKER_START_Z;
-        const frac = THREE.MathUtils.clamp((COURSE.FINISH_Z - carPos.z) / totalSpan, 0, 1);
-        const km = frac * 1.2;
-        const label = km >= 0.1 ? `${km.toFixed(1)} KM` : `${Math.max(10, Math.round(km * 1000))} M`;
+        const remMeters = Math.max(0, COURSE.FINISH_Z - carPos.z);
+        const km = remMeters / 1000;
+        const label = km >= 0.15 ? `${km.toFixed(1)} KM` : `${Math.max(10, Math.round(remMeters))} M`;
         this.redrawDistanceMarker(label);
 
-        // Anchor the 3D sprite along the vector toward the coastal finish zone,
-        // kept at a clean visual distance so it floats crisply in 3D space without shrinking to a dot!
-        const targetPos = new THREE.Vector3(0, 32, COURSE.FINISH_Z);
+        const targetPos = new THREE.Vector3(0, 36, COURSE.FINISH_Z);
         const dir = targetPos.clone().sub(carPos);
         const trueDist = dir.length();
-        const displayDist = Math.min(trueDist, 240);
+        const displayDist = Math.min(trueDist, 260);
         dir.normalize();
         const markerPos = carPos.clone().addScaledVector(dir, displayDist);
-        markerPos.y += Math.max(14, displayDist * 0.11);
+        markerPos.y += Math.max(15, displayDist * 0.11);
         this.distSprite.position.copy(markerPos);
 
         const scale = Math.max(18, displayDist * 0.19);
@@ -782,10 +767,10 @@ export class CourseBuilder {
   }
 
   reset() {
-    this.paceCarZ = 140;
+    this.paceCarZ = 220;
     if (this.paceCar) {
-      this.paceCar.position.set(4.5, getTrackY(140), 140);
-      this.paceCar.rotation.x = -getTrackPitchRad(140);
+      this.paceCar.position.set(5.2, getTrackY(220), 220);
+      this.paceCar.rotation.x = -getTrackPitchRad(220);
     }
     if (this.distSprite) {
       this.distSprite.visible = false;

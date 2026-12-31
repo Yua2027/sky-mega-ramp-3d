@@ -783,9 +783,9 @@ export class SoundEngine {
     const now = ctx.currentTime;
     const safeDt = clamp(dt, 0.001, 0.1);
 
-    const speedKmh = clamp(safeNum(state.speedKmh, 0), 0, 650);
+    const speedKmh = clamp(safeNum(state.speedKmh, 0), 0, 1250);
     const rpmNorm = clamp(safeNum(state.rpmNorm, 0.12), 0.05, 1.15);
-    const gear = clamp(Math.round(safeNum(state.gear, 1)), 1, 6);
+    const gear = clamp(Math.round(safeNum(state.gear, 1)), 1, 8);
     const throttle = clamp(safeNum(state.throttle, 0), 0, 1);
     const brake = clamp(safeNum(state.brake, 0), 0, 1);
     const slopeDeg = clamp(safeNum(state.slopeDeg, 0), -60, 60);
@@ -967,47 +967,47 @@ export class SoundEngine {
     }
 
     // ------------------------------------------------------------------
-    // 5. High-Speed Wind Rush (subtle <150, ramp 250-380, intense 400-460+)
+    // 5. High-Speed Wind Rush & Transonic Air Shear (scales smoothly to 1,100 km/h!)
     // ------------------------------------------------------------------
     let windMainLvl = 0;
     if (speedKmh > 30) {
-      if (speedKmh < 150) {
-        windMainLvl = ((speedKmh - 30) / 120) * 0.035;
-      } else if (speedKmh < 250) {
-        windMainLvl = 0.035 + ((speedKmh - 150) / 100) * 0.075;
-      } else if (speedKmh < 380) {
-        windMainLvl = 0.11 + ((speedKmh - 250) / 130) * 0.20;
+      if (speedKmh < 180) {
+        windMainLvl = ((speedKmh - 30) / 150) * 0.04;
+      } else if (speedKmh < 400) {
+        windMainLvl = 0.04 + ((speedKmh - 180) / 220) * 0.14;
+      } else if (speedKmh < 750) {
+        windMainLvl = 0.18 + ((speedKmh - 400) / 350) * 0.20;
       } else {
-        windMainLvl = 0.31 + clamp((speedKmh - 380) / 100, 0, 1.2) * 0.20;
+        windMainLvl = 0.38 + clamp((speedKmh - 750) / 350, 0, 1.1) * 0.20;
       }
     }
     const windHighLvl =
-      speedKmh > 240 ? clamp((speedKmh - 240) / 220, 0, 1.1) ** 1.6 * 0.18 : 0;
-    const windFreq = this._clampFreq(240 + clamp(speedKmh / 480, 0, 1.2) * 1050);
+      speedKmh > 260 ? clamp((speedKmh - 260) / 760, 0, 1.15) ** 1.45 * 0.26 : 0;
+    const windFreq = this._clampFreq(240 + clamp(speedKmh / 1050, 0, 1.2) * 1650);
 
     this._setTarget(this._wind.mainFilter.frequency, windFreq, now, 0.06);
     this._setTarget(
       this._wind.mainFilter.Q,
-      clamp(0.75 + clamp(speedKmh / 480, 0, 1) * 0.65, 0.6, 1.6),
+      clamp(0.75 + clamp(speedKmh / 1050, 0, 1) * 0.95, 0.6, 1.85),
       now,
       0.06
     );
-    this._setTarget(this._wind.mainGain.gain, clamp(windMainLvl, 0, 0.52), now, 0.07);
+    this._setTarget(this._wind.mainGain.gain, clamp(windMainLvl, 0, 0.58), now, 0.07);
 
     this._setTarget(
       this._wind.highFilter.frequency,
-      this._clampFreq(1700 + clamp((speedKmh - 240) / 240, 0, 1) * 1600),
+      this._clampFreq(1700 + clamp((speedKmh - 260) / 780, 0, 1.1) * 2900),
       now,
       0.06
     );
-    this._setTarget(this._wind.highGain.gain, clamp(windHighLvl, 0, 0.22), now, 0.07);
+    this._setTarget(this._wind.highGain.gain, clamp(windHighLvl, 0, 0.28), now, 0.07);
 
     // ------------------------------------------------------------------
     // 6. Airborne High-Altitude Soaring Layer
     // ------------------------------------------------------------------
     if (isAirborne) {
-      const airSpeedT = clamp(speedKmh / 420, 0.3, 1.15);
-      this._setTarget(this._flight.lowFilter.frequency, this._clampFreq(240 + airSpeedT * 140), now, 0.12);
+      const airSpeedT = clamp(speedKmh / 900, 0.3, 1.25);
+      this._setTarget(this._flight.lowFilter.frequency, this._clampFreq(240 + airSpeedT * 220), now, 0.12);
       this._setTarget(this._flight.lowGain.gain, clamp(0.18 + airSpeedT * 0.14, 0, 0.34), now, 0.16);
       this._setTarget(this._flight.highGain.gain, clamp(0.08 + airSpeedT * 0.09, 0, 0.18), now, 0.18);
     } else {
