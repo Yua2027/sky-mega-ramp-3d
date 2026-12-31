@@ -299,14 +299,23 @@ export function createSoftParticleTexture() {
 export function createBeachSandTexture() {
   const c = makeCanvas(512, 512);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f6ecd4';
+  ctx.fillStyle = '#e5d4b0';
   ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 4500; i++) {
-    const shade = 225 + Math.floor(Math.random() * 30);
-    ctx.fillStyle = `rgba(${shade}, ${shade - 10}, ${shade - 32}, 0.45)`;
+
+  // Subtle horizontal coastal wind-blown sand ripples for crisp altitude & speed depth cues
+  for (let y = 0; y < 512; y += 16) {
+    ctx.fillStyle = 'rgba(182, 152, 108, 0.24)';
+    ctx.fillRect(0, y, 512, 5);
+    ctx.fillStyle = 'rgba(250, 240, 214, 0.28)';
+    ctx.fillRect(0, y + 6, 512, 4);
+  }
+
+  for (let i = 0; i < 6500; i++) {
+    const shade = 195 + Math.floor(Math.random() * 48);
+    ctx.fillStyle = `rgba(${shade}, ${shade - 16}, ${shade - 44}, 0.5)`;
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
   }
-  return configureTexture(new THREE.CanvasTexture(c), 18, 18);
+  return configureTexture(new THREE.CanvasTexture(c), 28, 22);
 }
 
 /**

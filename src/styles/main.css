@@ -291,6 +291,48 @@ body {
   transform: translateX(-50%) translateY(0);
 }
 
+/* ==================== Live Air-Time Telemetry Pill ==================== */
+.airtime-pill {
+  position: fixed;
+  top: calc(122px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(8, 22, 42, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  white-space: nowrap;
+}
+
+.airtime-tag {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #38bdf8;
+}
+
+.airtime-val {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.airtime-sep {
+  color: rgba(255, 255, 255, 0.45);
+  font-weight: 700;
+}
+
 /* ==================== Bottom HUD (Mascon + Speedometer) ==================== */
 .hud-bottom {
   position: fixed;

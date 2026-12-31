@@ -1312,6 +1312,55 @@ export class SoundEngine {
   }
 
   /**
+   * Suspension slam thud + brief asphalt tire chirp when touching down on the ramp after a crest leap.
+   */
+  triggerRoadLanding(impactSpeedMs = 18) {
+    if (!this._initialized || !this._ctx || this._ctx.state !== 'running') return;
+    const ctx = this._ctx;
+    const now = ctx.currentTime;
+    if (now - (this._lastRoadLandTime || 0) < 0.16) return;
+    this._lastRoadLandTime = now;
+
+    const intensity = clamp(safeNum(impactSpeedMs, 18) / 28, 0.28, 1.0);
+
+    // 1. Suspension compression low thump
+    const thudOsc = ctx.createOscillator();
+    thudOsc.type = 'sine';
+    thudOsc.frequency.setValueAtTime(118, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(34, now + 0.19);
+
+    const thudGain = ctx.createGain();
+    thudGain.gain.setValueAtTime(0.0001, now);
+    thudGain.gain.linearRampToValueAtTime(0.46 * intensity, now + 0.008);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+    thudOsc.connect(thudGain);
+    thudGain.connect(this._sfxBus);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.25);
+
+    // 2. Brief high-speed rubber chirp on asphalt touchdown
+    const chirpSrc = ctx.createBufferSource();
+    chirpSrc.buffer = this._whiteBuf;
+    const chirpFilter = ctx.createBiquadFilter();
+    chirpFilter.type = 'bandpass';
+    chirpFilter.frequency.setValueAtTime(this._clampFreq(1650), now);
+    chirpFilter.frequency.exponentialRampToValueAtTime(this._clampFreq(920), now + 0.14);
+    chirpFilter.Q.value = 5.0;
+
+    const chirpGain = ctx.createGain();
+    chirpGain.gain.setValueAtTime(0.0001, now);
+    chirpGain.gain.linearRampToValueAtTime(0.24 * intensity, now + 0.012);
+    chirpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+    chirpSrc.connect(chirpFilter);
+    chirpFilter.connect(chirpGain);
+    chirpGain.connect(this._sfxBus);
+    chirpSrc.start(now, Math.random() * 1.1);
+    chirpSrc.stop(now + 0.18);
+  }
+
+  /**
    * Punchy low-end chassis thud + explosive burst of gritty sand spray on beach landing.
    */
   triggerSandImpact(speedKmh = 240) {

@@ -2,40 +2,41 @@ import * as THREE from 'three';
 
 /**
  * Control points along the continuous sky mega-ramp course (+Z forward).
- * Interpolated using Fritsch-Carlson monotone cubic Hermite splines for
- * smooth, overshoot-free slopes and transitions.
+ * Sculpted with intentional convex crests (Stage 1->2 crest, Stage 3->4 summit crest)
+ * so high-speed driving launches naturally off the road via 3D inertia & gravity,
+ * while braking with the Mascon keeps tires planted along the slope!
  */
 const CONTROL_POINTS = [
   { z: -60,  y: 135 },
   { z: 0,    y: 140 },   // Start line (Stage 1: Orange-Red Intro Ramp)
   { z: 420,  y: 186 },   // Fast rising orange ramp (~6.3 deg)
-  { z: 920,  y: 254 },   // Accelerating toward ~400 km/h (~7.7 deg)
-  { z: 1220, y: 284 },   // Smooth crest into Stage 2 Highway
-  { z: 1400, y: 288 },   // Car-lined gray asphalt straight
+  { z: 980,  y: 266 },   // Steepening slightly (~8.1 deg) before Stage 1->2 crest
+  { z: 1185, y: 292 },   // Convex crest! High speed (>340 km/h) catches air onto highway!
+  { z: 1310, y: 288 },   // Car-lined gray asphalt straight landing zone
   { z: 2050, y: 288 },   // End of flat car-lined highway -> White arch slope
   { z: 2360, y: 318 },   // Ascending under white arches
   { z: 2660, y: 350 },   // Yellow-black hazard frame gate at z=2600
   { z: 2860, y: 405 },   // Transitioning into extreme skyward climb
   { z: 3260, y: 635 },   // ~30 deg ultra-steep climb toward clouds
   { z: 3600, y: 805 },   // High-load climb, speed drops to 240-255 km/h
-  { z: 3770, y: 842 },   // Summit crest with parked overlook cars
-  { z: 3890, y: 828 },   // Tipping over into scenic ocean plunge
-  { z: 4160, y: 615 },   // Steep plunge through blue striped gates (~-38 deg)
-  { z: 4440, y: 385 },   // Wide gray plunge straight + APEX orange/blue arch
-  { z: 4545, y: 315 },   // Sweeping smoothly into launch bowl
-  { z: 4615, y: 294 },   // Bowl transition nadir
-  { z: 4680, y: 309 },   // Curving sharply skyward
-  { z: 4740, y: 334 }    // Launch lip (+22.5 deg skyward jump at y=334m!)
+  { z: 3745, y: 838 },   // Dramatic summit crest peak!
+  { z: 3845, y: 816 },   // Sharp drop-off! High speed launches far off the crest; braking hugs the slope!
+  { z: 4140, y: 580 },   // Steep plunge through blue striped gates (~-38 deg)
+  { z: 4430, y: 320 },   // Wide gray plunge straight + APEX orange/blue arch
+  { z: 4535, y: 242 },   // Sweeping smoothly into launch bowl
+  { z: 4610, y: 212 },   // Bowl transition nadir
+  { z: 4675, y: 219 },   // Curving smoothly skyward
+  { z: 4740, y: 242 }    // Launch lip (+20.5 deg skyward jump at y=242m!)
 ];
 
 export const COURSE = {
   START_Z: 0,
   LAUNCH_Z: 4740,
-  BEACH_START_Z: 4920,
-  SHORELINE_Z: 5610,
-  FINISH_Z: 5705,
+  BEACH_START_Z: 4930,
+  SHORELINE_Z: 5500,
+  FINISH_Z: 5660,
   OCEAN_Y: 0,
-  PLUNGE_MARKER_START_Z: 3870,
+  PLUNGE_MARKER_START_Z: 3830,
 
   // Key landmark Z coordinates
   INTRO_GATE_Z: 980,
@@ -45,18 +46,18 @@ export const COURSE = {
   WHITE_ARCH_END_Z: 2450,
   YELLOW_GATE_Z: 2600,
   CLIMB_START_Z: 2740,
-  SUMMIT_Z: 3770,
+  SUMMIT_Z: 3745,
   BLUE_GATE_1_Z: 3985,
   BLUE_GATE_2_Z: 4195,
-  APEX_GATE_Z: 4445,
+  APEX_GATE_Z: 4435,
   JUMP_RAMP_START_Z: 4565
 };
 
 export const STAGES = [
   { id: 1, startZ: -100, endZ: 1240, name: '高速オレンジスロープ', callout: 'STAGE 1 · ORANGE BOOST RAMP' },
   { id: 2, startZ: 1240, endZ: 2720, name: 'ハイウェイ＆アーチ坂', callout: 'STAGE 2 · ARCHWAY HIGHWAY' },
-  { id: 3, startZ: 2720, endZ: 3830, name: '天空への超急勾配', callout: 'STAGE 3 · SKYWARD CLIMB' },
-  { id: 4, startZ: 3830, endZ: 4565, name: '絶景の超急降下・APEX', callout: 'STAGE 4 · OCEAN PLUNGE' },
+  { id: 3, startZ: 2720, endZ: 3810, name: '天空への超急勾配', callout: 'STAGE 3 · SKYWARD CLIMB' },
+  { id: 4, startZ: 3810, endZ: 4565, name: '絶景の超急降下・APEX', callout: 'STAGE 4 · OCEAN PLUNGE' },
   { id: 5, startZ: 4565, endZ: 5250, name: '最終大ジャンプ＆フライト', callout: 'STAGE 5 · SKY FLIGHT!' },
   { id: 6, startZ: 5250, endZ: 9999, name: '白浜着地＆オーシャンゴール', callout: 'STAGE 6 · SPLASHDOWN!' }
 ];
@@ -151,16 +152,15 @@ export function getTrackPitchRad(z) {
  * Road half-width in meters at coordinate Z.
  */
 export function getTrackHalfWidth(z) {
-  // Smooth width transitions between sections
-  if (z < 1180) return 10.5;                                    // Wide orange intro ramp (21m)
+  if (z < 1180) return 10.5;
   if (z < 1260) return THREE.MathUtils.lerp(10.5, 13.0, (z - 1180) / 80);
-  if (z < 2040) return 13.0;                                    // Extra-wide car-lined highway (26m)
+  if (z < 2040) return 13.0;
   if (z < 2140) return THREE.MathUtils.lerp(13.0, 10.5, (z - 2040) / 100);
-  if (z < 3700) return 10.5;                                    // Arches + steep skyward climb (21m)
+  if (z < 3700) return 10.5;
   if (z < 3860) return THREE.MathUtils.lerp(10.5, 12.5, (z - 3700) / 160);
-  if (z < 4560) return 12.5;                                    // Wide dramatic plunge & APEX straight (25m)
+  if (z < 4560) return 12.5;
   if (z < 4640) return THREE.MathUtils.lerp(12.5, 11.0, (z - 4560) / 80);
-  return 11.0;                                                  // Final giant jump ramp (22m)
+  return 11.0;
 }
 
 /**
@@ -168,41 +168,48 @@ export function getTrackHalfWidth(z) {
  */
 export function getDrivableHalfWidth(z) {
   if (z >= COURSE.HIGHWAY_START_Z - 10 && z <= COURSE.HIGHWAY_END_Z + 10) {
-    return 6.6; // Stay cleanly between rows of colorful parked cars
+    return 6.6;
   }
   if (z >= COURSE.SUMMIT_Z - 70 && z <= COURSE.SUMMIT_Z + 55) {
-    return 6.8; // Parked cars at summit sides
+    return 6.8;
   }
   return getTrackHalfWidth(z) - 2.3;
 }
 
 /**
- * Ground elevation for the beach & shallow coastal seabed after the mega-ramp.
+ * Continuous coastal terrain, sandy beach, and shallow seabed elevation for all Z.
+ * Smoothly merges lush green backshore -> wide golden-white sandy beach -> turquoise seabed.
  */
 export function getBeachGroundY(z) {
   if (z < COURSE.BEACH_START_Z) {
-    // Lush forested coastal slope leading toward the beach
-    const t = Math.max(0, (COURSE.BEACH_START_Z - z) / 600);
-    return 3.4 + t * 22;
+    const t = Math.min(1, Math.max(0, (COURSE.BEACH_START_Z - z) / 550));
+    return 5.2 + t * t * 26.0;
   }
   if (z <= COURSE.SHORELINE_Z) {
-    // Wide gently sloping white sandy beach from y=3.4m down to y=0.0m
     const t = (z - COURSE.BEACH_START_Z) / (COURSE.SHORELINE_Z - COURSE.BEACH_START_Z);
-    return THREE.MathUtils.lerp(3.4, 0.0, Math.pow(t, 0.85));
+    return THREE.MathUtils.lerp(5.2, 0.0, Math.pow(t, 0.88));
   }
-  // Shallow turquoise sea floor gently sloping underwater
-  const w = Math.min(1, (z - COURSE.SHORELINE_Z) / 360);
-  return -w * 1.8;
+  // Shallow turquoise seabed gradually descending underwater
+  const w = Math.min(1, (z - COURSE.SHORELINE_Z) / 650);
+  return -w * 4.2;
 }
 
 /**
- * Returns active stage descriptor for a given Z coordinate & airborne/surface state.
+ * Approximate slope dy/dz of the coastal ground / beach surface.
  */
-export function getStageInfo(z, surface = 'road') {
+export function getBeachGroundSlope(z) {
+  const eps = 1.0;
+  return (getBeachGroundY(z + eps) - getBeachGroundY(z - eps)) / (2 * eps);
+}
+
+/**
+ * Returns active stage descriptor for a given Z coordinate & surface state.
+ */
+export function getStageInfo(z, surface = 'road', finalJumpLaunched = false) {
   if (surface === 'sand' || surface === 'water') {
     return STAGES[5];
   }
-  if (surface === 'air') {
+  if (finalJumpLaunched) {
     return STAGES[4];
   }
   for (let i = STAGES.length - 1; i >= 0; i--) {

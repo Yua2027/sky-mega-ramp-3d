@@ -157,6 +157,38 @@ export class ParticleSystem {
   }
 
   /**
+   * Emits a crisp 4-wheel white tire smoke burst when slamming back onto the asphalt after air-time.
+   */
+  emitRoadLandingBurst(carPos, carQuat, impactSpeed) {
+    const count = Math.min(28, Math.max(10, Math.round(impactSpeed * 0.9)));
+    const wheels = [
+      new THREE.Vector3(0.805, 0.16, 1.34),
+      new THREE.Vector3(-0.805, 0.16, 1.34),
+      new THREE.Vector3(0.805, 0.16, -1.30),
+      new THREE.Vector3(-0.805, 0.16, -1.30)
+    ];
+    for (let i = 0; i < count; i++) {
+      const origin = wheels[i % 4].clone().applyQuaternion(carQuat).add(carPos);
+      const side = (i % 2 === 0 ? 1 : -1);
+      this.spawn({
+        life: 0.45 + Math.random() * 0.35,
+        px: origin.x + (Math.random() - 0.5) * 0.4,
+        py: origin.y + Math.random() * 0.2,
+        pz: origin.z + (Math.random() - 0.5) * 0.5,
+        vx: side * (2.5 + Math.random() * 5.0),
+        vy: 1.5 + Math.random() * 3.2,
+        vz: -6.0 + (Math.random() - 0.5) * 4.0,
+        gravity: -1.2,
+        drag: 0.92,
+        sizeStart: 1.3,
+        sizeEnd: 5.4,
+        r: 0.95, g: 0.96, b: 0.98,
+        alphaStart: 0.65
+      });
+    }
+  }
+
+  /**
    * Emits massive white-gold sand dust plumes during beach landing & deceleration.
    */
   emitSandPlume(carPos, speedMs, burstCount = 0, dt = 0.016) {

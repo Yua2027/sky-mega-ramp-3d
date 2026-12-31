@@ -61,6 +61,13 @@ export class ControlsUI {
 
     this.finalTimeEl = document.getElementById('final-time');
     this.finalTopSpeedEl = document.getElementById('final-top-speed');
+    this.finalJumpDistEl = document.getElementById('final-jump-dist');
+    this.finalAirTimeEl = document.getElementById('final-air-time');
+    this.finalLandingZoneEl = document.getElementById('final-landing-zone');
+
+    this.airtimePill = document.getElementById('airtime-pill');
+    this.airtimeVal = document.getElementById('airtime-val');
+    this.airdistVal = document.getElementById('airdist-val');
 
     // Speed lines 2D overlay canvas
     this.speedCanvas = document.getElementById('speed-lines-canvas');
@@ -285,15 +292,22 @@ export class ControlsUI {
     this.hudBottom.classList.remove('hidden');
     this.steerOverlay.classList.remove('hidden');
     this.restartQuickBtn.classList.remove('hidden');
+    this.airtimePill.classList.add('hidden');
     this.setNotch(7); // Default to MAX throttle for exhilarating start!
   }
 
-  showFinishUI(elapsedSec, topSpeedKmh) {
+  showFinishUI({ elapsedSec, topSpeedKmh, jumpDistanceM, jumpAirTimeSec, landingZone }) {
     this.hudBottom.classList.add('hidden');
     this.steerOverlay.classList.add('hidden');
+    this.airtimePill.classList.add('hidden');
     this.finishScreen.classList.remove('hidden');
     this.finalTimeEl.textContent = this.formatTime(elapsedSec);
     this.finalTopSpeedEl.innerHTML = `${Math.round(topSpeedKmh)} <small>km/h</small>`;
+    this.finalJumpDistEl.innerHTML = `${Math.round(jumpDistanceM || 0)} <small>m</small>`;
+    this.finalAirTimeEl.innerHTML = `${(jumpAirTimeSec || 0).toFixed(2)} <small>s</small>`;
+    if (this.finalLandingZoneEl && landingZone) {
+      this.finalLandingZoneEl.textContent = `SPLASHDOWN COMPLETE · ${landingZone}`;
+    }
   }
 
   showCallout(text) {
@@ -327,6 +341,15 @@ export class ControlsUI {
       if (this.calloutTimer <= 0) {
         this.calloutBanner.classList.remove('visible');
       }
+    }
+
+    // Live Air-Time & Jump Distance telemetry pill when car leaves the ground!
+    if (telemetry.isAirborne && telemetry.airTime >= 0.22) {
+      this.airtimePill.classList.remove('hidden');
+      this.airtimeVal.textContent = `${telemetry.airTime.toFixed(2)}s`;
+      this.airdistVal.textContent = `${Math.round(telemetry.liveJumpDist || 0)} m`;
+    } else {
+      this.airtimePill.classList.add('hidden');
     }
 
     // Update top telemetry

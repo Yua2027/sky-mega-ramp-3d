@@ -65,6 +65,14 @@
   <!-- Stage Callout Banner (brief dynamic alerts on major transitions) -->
   <div id="callout-banner" class="callout-banner" aria-live="polite"></div>
 
+  <!-- Live Airborne Telemetry Pill (shown automatically during crest leaps & final sky jump) -->
+  <div id="airtime-pill" class="airtime-pill hidden" aria-live="off">
+    <span class="airtime-tag">AIR TIME</span>
+    <span id="airtime-val" class="airtime-val">0.00s</span>
+    <span class="airtime-sep">·</span>
+    <span id="airdist-val" class="airtime-val">0 m</span>
+  </div>
+
   <!-- Bottom HUD Layer: Mascon Bar + Speedometer -->
   <div id="hud-bottom" class="hud-bottom hidden">
     <!-- Train Master Controller (Mascon) Throttle & Brake Bar -->
@@ -117,12 +125,12 @@
     <div class="hero-card">
       <p class="hero-kicker">THREE.JS 3D STUNT DRIVE</p>
       <h1 class="hero-title">SKY MEGA RAMP</h1>
-      <p class="hero-subtitle">雲を突き抜ける超急勾配・450km/h急降下・大空フライトから海へ飛び込む爽快一本道コース</p>
+      <p class="hero-subtitle">慣性と重力で空へ飛び出す本格物理ドライブ。マスコンの加減速を駆使し、450km/h急降下と大ジャンプで海へ飛び込もう</p>
 
       <div class="controls-guide">
         <div class="guide-item">
           <span class="guide-key">マスコンバー / W・S・↑・↓</span>
-          <span class="guide-desc">B3〜N〜MAX の8段階ノッチで加減速</span>
+          <span class="guide-desc">B3〜N〜MAX の8段階。頂点手前のブレーキで着地・飛距離をコントロール</span>
         </div>
         <div class="guide-item">
           <span class="guide-key">画面左右タップ / A・D・←・→</span>
@@ -143,7 +151,7 @@
   <!-- Finish Screen Overlay -->
   <section id="finish-screen" class="overlay-screen hidden" aria-label="ゴール結果">
     <div class="hero-card finish-card">
-      <p class="hero-kicker finish-kicker">SPLASHDOWN COMPLETE</p>
+      <p id="final-landing-zone" class="hero-kicker finish-kicker">SPLASHDOWN COMPLETE · 白い砂浜</p>
       <h2 class="finish-title">FINISH!</h2>
 
       <div class="stats-grid">
@@ -154,6 +162,14 @@
         <div class="stat-box">
           <span class="stat-label">TOP SPEED</span>
           <span id="final-top-speed" class="stat-value">458 <small>km/h</small></span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">FINAL JUMP</span>
+          <span id="final-jump-dist" class="stat-value">742 <small>m</small></span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">AIR TIME</span>
+          <span id="final-air-time" class="stat-value">6.84 <small>s</small></span>
         </div>
       </div>
 
